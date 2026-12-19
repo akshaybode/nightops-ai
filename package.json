@@ -1,0 +1,20 @@
+{
+  "name": "nightops-ai",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test tests/*.test.ts",
+    "batch": "node src/batch.ts",
+    "repair": "node src/repair.ts",
+    "reproduce": "node --test tests/regression/pagination.test.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.5.0"
+  }
+}

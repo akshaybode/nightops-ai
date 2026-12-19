@@ -1,0 +1,17 @@
+node_modules/
+
+# Local environment and tool settings.
+.env
+.env.*
+!/.env.example
+.tirion/
+
+# Keep raw artifacts private; reviewed evidence may be committed under runs/.
+/.nightops/
+/state/
+/raw/
+/coverage/
+/.cache/coverage/
+/.nyc_output/
+/.scannerwork/
+*.log

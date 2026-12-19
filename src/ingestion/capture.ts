@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+import { importPages, UpstreamFetchError } from '../../sample/importer.ts';
+import type { FetchPage, Page, PageObservation, Publication } from '../../sample/importer.ts';
+import { getIncident } from '../incident.ts';
+import type { Fact } from '../incident.ts';
+
+export type { PageObservation } from '../../sample/importer.ts';
+export type JobName = 'daily-import' | 'reconcile-import';
+export type PublicationState = 'published' | 'prior-unchanged';
+
+interface JobBase {
+  readonly job: JobName;
+  readonly requestId: string;
+  readonly at: string;
+  readonly pages: readonly PageObservation[];
+}
+
+export type JobRecord = JobBase & (
+  | { readonly outcome: 'succeeded'; readonly publication: 'published' }
+  | {
+    readonly outcome: 'failed';
+    readonly publication: 'prior-unchanged';
+    readonly frame: 'sample/importer.ts#importPages';
+    readonly facts: readonly Fact[];
+  } & (
+    | { readonly incidentId: 'B01'; readonly family: 'pagination'; readonly code: 'TypeError' }
+    | { readonly incidentId: 'B05'; readonly family: 'upstream'; readonly code: 'UpstreamFetchError' }
+  )
+  | { readonly outcome: 'unclassified'; readonly publication: PublicationState }
+);
+
+const frame = 'sample/importer.ts#importPages';
+const firstPage: Page = { rows: [{ id: 'row-1' }, { id: 'row-2' }], nextCursor: 'second' };
+
+function twoPages(last: Page): FetchPage {
+  return async cursor => {
+    if (cursor === null) return firstPage;
+    if (cursor === 'second') return last;
+    throw new Error('Unexpected synthetic cursor');
+  };
+}
+
+async function capture(job: JobName, fetchPage: FetchPage): Promise<JobRecord> {
+  const requestId = randomUUID();
+  const prior = [{ id: 'prior' }];
+  const publication: Publication = { rows: prior };
+  const pages: PageObservation[] = [];
+  const base = (): JobBase => ({ job, requestId, at: new Date().toISOString(), pages });
+  try {
+    await importPages(fetchPage, publication, page => pages.push(page));
+  } catch (error) {
+    if (publication.rows === prior) {
+      const failure = { ...base(), outcome: 'failed', publication: 'prior-unchanged', frame } as const;
+      if (error instanceof UpstreamFetchError && pages.length === 0) {
+        return { ...failure, incidentId: 'B05', family: 'upstream', code: 'UpstreamFetchError',
+          facts: getIncident('B05').facts.slice(0, 1) };
+      }
+      if (error instanceof TypeError && pages.length === 2 &&
+          pages[0].rowCount === 2 && pages[0].cursor === 'next' &&
+          pages[1].rowCount === 1 && pages[1].cursor === 'missing') {
+        return { ...failure, incidentId: 'B01', family: 'pagination', code: 'TypeError',
+          facts: getIncident('B01').facts };
+      }
+    }
+    return { ...base(), outcome: 'unclassified',
+      publication: publication.rows === prior ? 'prior-unchanged' : 'published' };
+  }
+  return publication.rows === prior
+    ? { ...base(), outcome: 'unclassified', publication: 'prior-unchanged' }
+    : { ...base(), outcome: 'succeeded', publication: 'published' };
+}
+
+export async function captureBatch(): Promise<JobRecord[]> {
+  const truncated = twoPages({ rows: [{ id: 'row-3' }] });
+  const records = [
+    await capture('daily-import', truncated),
+    await capture('daily-import', truncated),
+    await capture('reconcile-import', truncated),
+  ];
+  const missing = await capture('daily-import', async () => {
+    throw new Error('Synthetic source missing');
+  });
+  const timeout = await capture('daily-import', async () => {
+    throw new DOMException('Synthetic source timed out', 'TimeoutError');
+  });
+  // The comparison fact requires both independent fetch failures to have been observed.
+  if (missing.outcome === 'failed' && missing.incidentId === 'B05' &&
+      timeout.outcome === 'failed' && timeout.incidentId === 'B05') {
+    records.push({ ...missing, facts: getIncident('B05').facts }, { ...timeout, facts: getIncident('B05').facts });
+  } else {
+    records.push(missing, timeout);
+  }
+  records.push(await capture('daily-import', twoPages({ rows: [{ id: 'row-3' }], nextCursor: null })));
+  return records;
+}
