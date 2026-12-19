@@ -55,7 +55,7 @@ export async function importPages(
     });
     for (const { id } of page.rows) staged.push({ id });
 
-    if (page.nextCursor === null) {
+    if (page.nextCursor == null) {
       publication.rows = staged;
       return;
     }
