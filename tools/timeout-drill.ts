@@ -2,10 +2,11 @@
 import { CommandSubagentRunner, createShellSubagentProfile } from '@future-agi/omega-core/subagents';
 import { LocalSandbox, type SandboxRunCommand } from '@future-agi/omega-core';
 import { constants, rmSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, opendir, readFile, readlink, realpath, rm, type FileHandle } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readFile, readlink, realpath, type FileHandle } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createPrivateTemp, PrivateTempCleanupError, removePrivateTemp } from '../src/repair/private-temp.ts';
 
 const TIMEOUT_MS = 1500;
 const CANCEL_LIMIT_MS = 3000;
@@ -89,6 +90,22 @@ async function procState(handle: FileHandle): Promise<string | undefined> {
   return match[1];
 }
 
+function innerPid(status: string, hostPid: string): string | undefined {
+  for (const line of status.split('\n')) {
+    if (!line.startsWith('NSpid:')) continue;
+    const [label, ...pids] = line.split(/[\t ]+/);
+    if (label !== 'NSpid:' || pids[0] !== hostPid) return undefined;
+    if (pids.at(-1) === '') pids.pop();
+    let inner: string | undefined;
+    for (const pid of pids) {
+      if (!/^[1-9][0-9]*$/.test(pid)) return undefined;
+      inner = pid;
+    }
+    return inner;
+  }
+  return undefined;
+}
+
 async function findProcesses(root: string, deadline: number, pinned: FileHandle[], done: () => boolean): Promise<boolean> {
   while (!done() && performance.now() < deadline) {
     const markers = await Promise.all(ROLES.map((role) => missingAsUndefined(readFile(join(root, role), 'utf8'))));
@@ -115,7 +132,7 @@ async function findProcesses(root: string, deadline: number, pinned: FileHandle[
         try {
           if (await missingAsUndefined(readlink(procPath(handle, 'ns/pid'))) !== parent[2]) continue;
           const status = await missingAsUndefined(readFile(procPath(handle, 'status'), 'utf8'));
-          const inner = status?.match(/^NSpid:[\t ]+([\d\t ]+)$/m)?.[1].trim().split(/\s+/).at(-1);
+          const inner = status === undefined ? undefined : innerPid(status, entry.name);
           if (inner === undefined || !wanted.has(inner)) continue;
           const state = await procState(handle);
           if (state === undefined || /[ZXx]/.test(state)) continue;
@@ -225,7 +242,7 @@ try {
   requireProof(uid !== undefined && uid !== 0 && home.startsWith('/') && await realpath(home) === home, 'requires_local_user');
   const bwrap = await trustedFile(join(home, '.local/bin/bwrap'), uid, true);
   const base = await namespaceArgs(bwrap, home, uid);
-  root = await mkdtemp('/tmp/nightops-t06-');
+  root = await createPrivateTemp(home);
   try {
     for (const mode of ['missing', 'timeout', 'cancel'] as const) {
       stage = mode;
@@ -239,13 +256,14 @@ try {
       }
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removePrivateTemp(root);
     root = undefined;
   }
   console.log(JSON.stringify({ ok: true, results }));
 } catch (error) {
   process.exitCode = 1;
-  console.log(JSON.stringify({ ok: false, stage, error: error instanceof DrillFailure ? error.message : 'local_io_or_runtime', results }));
+  const code = error instanceof DrillFailure || error instanceof PrivateTempCleanupError ? error.message : 'local_io_or_runtime';
+  console.log(JSON.stringify({ ok: false, stage, error: code, results }));
 } finally {
   clearTimeout(watchdog);
 }

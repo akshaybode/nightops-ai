@@ -6,10 +6,11 @@ import {
   type SubagentRunResult,
 } from '@future-agi/omega-core';
 import { spawnSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
+import { homedir, userInfo } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { EditorMode, EditorUsage } from './editor.ts';
+import { createPrivateTemp, PrivateTempCleanupError, removePrivateTemp } from './private-temp.ts';
 
 export const MAX_OUTPUT_BYTES = 256 * 1024;
 const TIMEOUT_MS = 210_000;
@@ -67,7 +68,11 @@ function namespaceArgs(paths: {
     '--unshare-all', '--share-net', '--die-with-parent', '--new-session', '--clearenv',
     '--ro-bind', '/usr', '/usr',
     '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
-    '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--dir', '/tmp/home',
+    '--dev', '/dev', '--proc', '/proc',
+    // The nested doctor requires /tmp to be a real mount point.
+    '--perms', '0700', '--tmpfs', '/tmp',
+    '--perms', '0700', '--tmpfs', '/run/nightops',
+    '--perms', '0700', '--dir', '/run/nightops/home', '--perms', '0700', '--dir', '/run/nightops/tmp',
     ...systemPaths.flatMap((path) => ['--ro-bind', path, path]),
     '--ro-bind', git, git,
     '--ro-bind', bwrap, '/opt/bin/bwrap', '--ro-bind', tirion, TIRION,
@@ -75,7 +80,8 @@ function namespaceArgs(paths: {
     '--bind', auth, `/tirion/workspaces/${key}/auth`,
     mode === 'ask' ? '--ro-bind' : '--bind', root, checkout,
     '--chdir', checkout,
-    '--setenv', 'HOME', '/tmp/home', '--setenv', 'TIRION_HOME', '/tirion',
+    '--setenv', 'HOME', '/run/nightops/home', '--setenv', 'TMPDIR', '/run/nightops/tmp',
+    '--setenv', 'TIRION_HOME', '/tirion',
     '--setenv', 'PATH', `${git}/bin:/opt/bin:/usr/bin:/bin`, '--setenv', 'LANG', 'C.UTF-8',
     '--setenv', 'GIT_EXEC_PATH', `${git}/lib/git-core`,
     '--setenv', 'GIT_TEMPLATE_DIR', `${git}/share/git-core/templates`,
@@ -98,6 +104,8 @@ function checkDoctor(bwrap: string, args: readonly string[], root: string): void
 
 export async function runIsolated(root: string, mode: EditorMode, task: string, stdin: string): Promise<SubagentRunResult> {
   let profileDir: string | undefined;
+  let outcome: { result: SubagentRunResult } | { error: EditorError };
+  let sandboxCleanupFailed = false;
   try {
     const home = homedir();
     const checkout = join(home, 'nightops-ai');
@@ -117,7 +125,7 @@ export async function runIsolated(root: string, mode: EditorMode, task: string, 
     }
     const [bwrap, tirion] = await Promise.all(['bwrap', 'tirion'].map((name) => realpath(join(home, '.local/bin', name))));
     const git = join(home, '.local/opt/git-2.56.1/usr');
-    profileDir = await mkdtemp('/tmp/nightops-tirion-');
+    profileDir = await createPrivateTemp(userInfo().homedir, root);
     const workspaceDir = join(profileDir, 'workspaces', key);
     const config = join(workspaceDir, 'config');
     await mkdir(config, { recursive: true, mode: 0o700 });
@@ -156,20 +164,27 @@ export async function runIsolated(root: string, mode: EditorMode, task: string, 
         task, profile, sandbox, stdin, cwd: '.', timeoutMs: TIMEOUT_MS, traceValueFree: true,
       });
       if (outputTruncated) throw new EditorError('editor_output_cap');
-      return result;
+      outcome = { result };
     } finally {
-      await sandbox.dispose();
-    }
-  } catch (error) {
-    if (error instanceof EditorError) throw error;
-    throw new EditorError('editor_launch');
-  } finally {
-    if (profileDir !== undefined) {
       try {
-        await rm(profileDir, { recursive: true, force: true });
+        await sandbox.dispose();
       } catch {
-        throw new EditorError('editor_profile_cleanup');
+        sandboxCleanupFailed = true;
       }
     }
+  } catch (error) {
+    outcome = { error: error instanceof EditorError ? error : new EditorError(
+      error instanceof PrivateTempCleanupError ? 'editor_profile_cleanup' : 'editor_launch',
+    ) };
   }
+  if (profileDir !== undefined) {
+    try {
+      await removePrivateTemp(profileDir);
+    } catch {
+      throw new EditorError('editor_profile_cleanup');
+    }
+  }
+  if (sandboxCleanupFailed) throw new EditorError('editor_sandbox_cleanup');
+  if ('error' in outcome) throw outcome.error;
+  return outcome.result;
 }
