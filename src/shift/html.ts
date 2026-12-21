@@ -106,7 +106,7 @@ function passTimingTable(passes: Briefing['passes']) {
       const cells = values.map((value, i) => {
         const label = `<span class="pass-label" aria-hidden="true">${esc(headers[i])}</span>`;
         return i === 0 ? `<th scope="row" role="rowheader">${label}<span>${value}</span></th>` :
-          `<td role="cell">${label}<span>${value}</span></td>`;
+          `<td>${label}<span>${value}</span></td>`;
       });
       return `<tr role="row">${cells.join('')}</tr>`;
     }).join('')}</tbody></table>`;

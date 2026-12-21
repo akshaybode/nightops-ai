@@ -76,10 +76,10 @@ function readReport(path: string) {
     timingTable ? headers : []);
   const htmlPasses = timingTable?.match(/<tbody role="rowgroup">([\s\S]*?)<\/tbody>/)?.[1] ?? '';
   const cells = [...htmlPasses.matchAll(/<tr role="row">([\s\S]*?)<\/tr>/g)].map(([, row]) => {
-    const entries = [...row.matchAll(/<(th scope="row" role="rowheader"|td role="cell")><span class="pass-label" aria-hidden="true">([^<]+)<\/span><span>([\s\S]*?)<\/span><\/(?:td|th)>/g)];
+    const entries = [...row.matchAll(/<(th scope="row" role="rowheader"|td)><span class="pass-label" aria-hidden="true">([^<]+)<\/span><span>([\s\S]*?)<\/span><\/(?:td|th)>/g)];
     assert.deepEqual(entries.map(([, , label]) => label), headers);
     assert.equal(entries[0][1], 'th scope="row" role="rowheader"');
-    assert.ok(entries.slice(1).every(([, cell]) => cell === 'td role="cell"'));
+    assert.ok(entries.slice(1).every(([, cell]) => cell === 'td'));
     return entries.map(([, , , value]) =>
       value.replace(/<time datetime="([^"]+)" title="\1">\d{2}:\d{2}:\d{2}\.\d{3}<\/time>/g, '$1'));
   });
