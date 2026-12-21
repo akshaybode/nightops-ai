@@ -68,10 +68,21 @@ function readReport(path: string) {
     assert.ok(html.includes(`<dt>${label}</dt><dd>${captured ? value : '—'}</dd>`), label);
   }
   const mdPasses = md.match(/^\| Pass \|[^\n]*\n[^\n]*\n((?:\|[^\n]+\n)*)/m)?.[1].trimEnd().split('\n') ?? [];
-  const htmlPasses = html.match(/<table class="passes">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
-  const cells = [...htmlPasses.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) =>
-    [...row.matchAll(/<(?:td|th scope="row")>([\s\S]*?)<\/(?:td|th)>/g)].map(([, value]) =>
-      value.replace(/<time datetime="([^"]+)" title="\1">\d{2}:\d{2}:\d{2}\.\d{3}<\/time>/g, '$1')));
+  const timingTable = html.match(/<table class="passes" role="table" aria-label="Pass timing table">([\s\S]*?)<\/table>/)?.[1];
+  assert.equal(timingTable !== undefined, brief.passes.length > 0);
+  const headers = ['Pass', 'Target ms', 'Start IST', 'Capture IST', 'End IST', 'Start elapsed ms', 'Duration ms', 'Start offset ms', 'Gap ms'];
+  const head = timingTable?.match(/<thead role="rowgroup"><tr role="row">([\s\S]*?)<\/tr><\/thead>/)?.[1] ?? '';
+  assert.deepEqual([...head.matchAll(/<th scope="col" role="columnheader">([^<]+)<\/th>/g)].map(([, label]) => label),
+    timingTable ? headers : []);
+  const htmlPasses = timingTable?.match(/<tbody role="rowgroup">([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+  const cells = [...htmlPasses.matchAll(/<tr role="row">([\s\S]*?)<\/tr>/g)].map(([, row]) => {
+    const entries = [...row.matchAll(/<(th scope="row" role="rowheader"|td role="cell")><span class="pass-label" aria-hidden="true">([^<]+)<\/span><span>([\s\S]*?)<\/span><\/(?:td|th)>/g)];
+    assert.deepEqual(entries.map(([, , label]) => label), headers);
+    assert.equal(entries[0][1], 'th scope="row" role="rowheader"');
+    assert.ok(entries.slice(1).every(([, cell]) => cell === 'td role="cell"'));
+    return entries.map(([, , , value]) =>
+      value.replace(/<time datetime="([^"]+)" title="\1">\d{2}:\d{2}:\d{2}\.\d{3}<\/time>/g, '$1'));
+  });
   const passCells = brief.passes.map(p => [p.number, p.targetMs, p.start, p.capture, p.end,
     p.elapsedMs, p.durationMs, p.driftMs, p.gapMs].map(shown));
   assert.deepEqual(cells, passCells);
@@ -135,7 +146,7 @@ test('complete shift exports matching facts, keyboard navigation and only histor
   assert.match(html, /Strict release blocked/);
   assert.match(html, /<a class="skip" href="#main">Skip to briefing<\/a>/);
   assert.match(html, /\.skip:focus\{/);
-  assert.match(html, /aria-label="Pass timing table" tabindex="0"/);
+  assert.doesNotMatch(html, /\btabindex\s*=/i);
   for (const target of localLinks.filter(href => href.startsWith('#'))) {
     assert.equal(html.split(` id="${target.slice(1)}"`).length, 2, target);
   }

@@ -35,7 +35,7 @@ The Windows host and WSL launcher completed with exit code 0. One process record
 
 All 162 distinct job IDs and record digests matched the cumulative batch. Each child timeline matched its saved completion digest. All six model reservations matched agent checkpoints and six successful loopback responses. The 31 source, package and launcher file digests matched before and after the shift. Re-export preserved all 12 checked state, timeline and report file hashes. The host clock and process duration differed by 10 ms. These checks establish local consistency. Organizer review and public submission remain separate.
 
-Original records stay in private storage. The log omits process IDs, private paths, individual request IDs, model text and raw checkpoints. The original timeline digest in its terminal row refers to the private source. The report JSON digest refers to the accompanying UTF-8 file with LF line endings. The Git copies of Markdown and HTML omit trailing spaces. The downloadable report bundle retains the original report bytes.
+Original records stay in private storage. The log omits process IDs, private paths, individual request IDs, model text and raw checkpoints. The original timeline digest in its terminal row refers to the private source. The report JSON digest refers to the accompanying UTF-8 file with LF line endings. On 21 December 2026, after initial publication, the HTML was generated again from a copy of the same saved ledger to improve the timing table on narrow screens. All 27 timing rows and 118 timestamps matched the original. The log, Markdown and JSON in Git are unchanged. Git copies omit trailing spaces in Markdown and HTML. The original report files remain in private storage.
 
 ## Reproduce a separate run
 

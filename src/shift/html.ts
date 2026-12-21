@@ -76,17 +76,41 @@ section{border-top:1px solid var(--line);padding-block:clamp(1.6rem,5vw,3.2rem);
 .key{display:inline-block;width:.8em;height:.8em;margin-right:.35em;background:currentColor}.good-fill{fill:var(--mint)}.bad-fill{fill:var(--coral)}
 .bar-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr) 12rem;align-items:center;gap:.7rem;border-top:1px solid var(--line);padding:.37rem 0}
 .bar-row svg{display:block;width:100%;height:.65rem;background:var(--bg)}.bar-row .axis-values{display:flex;justify-content:space-between}
-.chart ol{list-style:none;padding:0;margin:0}.scroll{overflow-x:auto;padding:.2rem .15rem .5rem}table{border-collapse:collapse;width:100%;text-align:left}
+.chart ol{list-style:none;padding:0;margin:0}table{border-collapse:collapse;width:100%;text-align:left}
 th,td{padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}thead th{color:var(--muted);font-size:.9rem}tbody th{font-weight:600}
 .budget{table-layout:fixed}.budget th:first-child{width:37%}.budget th:last-child{width:31%}
-.passes{font-size:.9rem}.passes time{white-space:nowrap}.passes tbody tr:nth-child(even){background:var(--panel)}
+.passes{font-size:.9rem}.passes tbody tr:nth-child(even){background:var(--panel)}.pass-label{display:none}
 footer{border-top:1px solid var(--line);padding:1rem 0 2rem;color:var(--muted)}
 @media(max-width:740px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:640px){.incident{grid-template-columns:1fr}.bar-row{grid-template-columns:7.5rem minmax(0,1fr);gap:.2rem .55rem}.bar-row .bar-count{grid-column:2}.mast nav{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem .55rem}th,td{padding:.45rem .3rem}.budget th,.budget td{font-size:.84rem}.passes{min-width:43rem}}
-@media print{ :root{color-scheme:light;--bg:#fff;--panel:#fff;--ink:#111;--muted:#313745;--line:#999;--mint:#075940;--amber:#6a4100;--coral:#8a211c;--omega:#392d79}body{font-size:10pt}.wrap{width:100%}.hero,section{padding-block:.8rem}h1{font-size:32pt}.skip,.mast nav,.orbit{display:none}.hero-intro{display:block}.scroll{overflow:visible;padding-inline:0}.passes{min-width:0;table-layout:fixed}.passes th,.passes td{font-size:8pt;padding:.28rem .2rem}.passes th:first-child{width:7%}.passes time{white-space:normal}thead{display:table-header-group}.incident,.notice,tr,.bar-row{break-inside:avoid}h2,h3,.eyebrow{break-after:avoid}a{text-decoration:underline}.bar-row svg,.key{print-color-adjust:exact}}
+@media(max-width:640px){.incident{grid-template-columns:1fr}.bar-row{grid-template-columns:7.5rem minmax(0,1fr);gap:.2rem .55rem}.bar-row .bar-count{grid-column:2}.mast nav{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem .55rem}th,td{padding:.45rem .3rem}.budget th,.budget td{font-size:.84rem}}
+@media screen and (max-width:48rem){
+  .passes,.passes tbody,.passes tbody tr{display:block}
+  .passes thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .passes tbody tr{margin-block:.65rem;border-top:1px solid var(--line)}
+  .passes tbody th,.passes td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.75rem;padding:.3rem .5rem}
+  .pass-label{display:inline;color:var(--muted)}
+}
+@media print{ :root{color-scheme:light;--bg:#fff;--panel:#fff;--ink:#111;--muted:#313745;--line:#999;--mint:#075940;--amber:#6a4100;--coral:#8a211c;--omega:#392d79}body{font-size:10pt}.wrap{width:100%}.hero,section{padding-block:.8rem}h1{font-size:32pt}.skip,.mast nav,.orbit{display:none}.hero-intro{display:block}.passes{table-layout:fixed}.passes th,.passes td{font-size:8pt;padding:.28rem .2rem}.passes th:first-child{width:7%}thead{display:table-header-group}.incident,.notice,tr,.bar-row{break-inside:avoid}h2,h3,.eyebrow{break-after:avoid}a{text-decoration:underline}.bar-row svg,.key{print-color-adjust:exact}}
 `;
 const styleHash = createHash('sha256').update(css).digest('base64');
 const policy = `default-src 'none'; style-src 'sha256-${styleHash}'; base-uri 'none'; form-action 'none'`;
+
+function passTimingTable(passes: Briefing['passes']) {
+  const headers = ['Pass', 'Target ms', 'Start IST', 'Capture IST', 'End IST', 'Start elapsed ms', 'Duration ms', 'Start offset ms', 'Gap ms'];
+  // Explicit table roles preserve semantics when the narrow screen layout changes display types.
+  return `<table class="passes" role="table" aria-label="Pass timing table"><thead role="rowgroup"><tr role="row">
+    ${headers.map(h => `<th scope="col" role="columnheader">${esc(h)}</th>`).join('')}
+    </tr></thead><tbody role="rowgroup">${passes.map(p => {
+      const values = [esc(p.number), esc(p.targetMs), time(p.start, 'pass'), time(p.capture, 'pass'), time(p.end, 'pass'),
+        esc(p.elapsedMs), esc(p.durationMs), esc(p.driftMs), esc(p.gapMs)];
+      const cells = values.map((value, i) => {
+        const label = `<span class="pass-label" aria-hidden="true">${esc(headers[i])}</span>`;
+        return i === 0 ? `<th scope="row" role="rowheader">${label}<span>${value}</span></th>` :
+          `<td role="cell">${label}<span>${value}</span></td>`;
+      });
+      return `<tr role="row">${cells.join('')}</tr>`;
+    }).join('')}</tbody></table>`;
+}
 
 function workload(passes: Briefing['passes']) {
   const scale = Math.max(0, ...passes.map(p => (p.healthy ?? 0) + (p.failed ?? 0)));
@@ -164,11 +188,7 @@ export function renderHtml(brief: Briefing): string {
   ${facts([['Start · IST', time(t.start)], ['End · IST', time(t.end)], ['Last evidence · IST', time(t.last)],
     ['Schedule elapsed', `${esc(t.elapsedMs)} ms`], ['Measured in process', `${esc(t.measuredMs)} ms`], ['Wall-clock span', `${esc(t.wallSpanMs)} ms`],
     ['Planned span', `${esc(t.plannedMs)} ms`], ['Planned interval', `${esc(t.cadenceMs)} ms`]])}
-  ${passes.length ? `<div class="scroll" role="region" aria-label="Pass timing table" tabindex="0"><table class="passes"><thead><tr>
-    ${['Pass', 'Target ms', 'Start IST', 'Capture IST', 'End IST', 'Start elapsed ms', 'Duration ms', 'Start offset ms', 'Gap ms'].map(h => `<th scope="col">${esc(h)}</th>`).join('')}
-    </tr></thead><tbody>${passes.map(p => `<tr><th scope="row">${esc(p.number)}</th><td>${esc(p.targetMs)}</td><td>${time(p.start, 'pass')}</td>
-    <td>${time(p.capture, 'pass')}</td><td>${time(p.end, 'pass')}</td><td>${esc(p.elapsedMs)}</td><td>${esc(p.durationMs)}</td><td>${esc(p.driftMs)}</td><td>${esc(p.gapMs)}</td></tr>`).join('')}
-    </tbody></table></div><p class="muted">Start offset is relative to the planned start. Pass gaps only measure time within the same process. — means unavailable.</p>` : '<p>No pass reserved.</p>'}
+  ${passes.length ? `${passTimingTable(passes)}<p class="muted">Start offset is relative to the planned start. Pass gaps only measure time within the same process. — means unavailable.</p>` : '<p>No pass reserved.</p>'}
   <h3 class="subhead">Interruptions and restart</h3>
   ${t.interruptions.length ? `<ul>${t.interruptions.map(i => `<li>Restart recorded ${time(i.at)} IST · ${esc(i.gapMs)} ms wall-clock gap</li>`).join('')}</ul>
     <p class="muted">Restart gaps are wall-clock estimates and do not prove uninterrupted work. Check the first capture after each restart above.</p>` : '<p>No restart recorded.</p>'}</section>

@@ -222,7 +222,8 @@ export function validate(input: unknown, id: string) {
   check(start && last);
   const lastPass = passes.at(-1);
   const dossiers = groups.map((group, i) => {
-    const occurrences = samples.filter(sample => sample.group === i).map(sample => sample.at).sort();
+    const occurrences = samples.filter(sample => sample.group === i).map(sample => sample.at)
+      .sort((left, right) => Date.parse(left) - Date.parse(right));
     const result = investigation?.results[i] ?? { state: 'pending', outcome: null, childId: null } as const;
     const decision = i === 2 ? 'human-escalation' : result.outcome === 'supported_diagnosis' ? 'proof-required' : 'human-review';
     const reason = i === 2 ? 'upstream_cause_not_distinguished' : result.outcome === 'supported_diagnosis' ?

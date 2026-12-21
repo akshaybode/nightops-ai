@@ -323,6 +323,25 @@ for (const [beforeReview, duringReview, reviewChecks, failure] of [
   });
 }
 
+test('the ledger orders first and last seen within a group without reordering captured samples', async () => {
+  const intent = { at: '2026-01-01T00:00:00.000Z', pid: process.pid, elapsedMs: 0, sessionMs: 0 };
+  const firstSeen = '2026-01-01T00:00:00.001Z';
+  const lastSeen = '2026-01-01T00:00:00.002Z';
+  const capture = { ...intent, at: lastSeen, elapsedMs: 2, sessionMs: 2 };
+  const { samples } = await mockShiftServices().services.batch('start', 'synthetic-batch', intent);
+  const occurrences = samples.filter(sample => sample.group === 0);
+  occurrences[0].at = lastSeen;
+  occurrences[1].at = firstSeen;
+  const journal: Journal = { schema: 1, id, profile: 'rehearsal', reviewOptIn: false, events: [
+    { kind: 'started', mark: intent }, { kind: 'capture_reserved', mark: intent }, { kind: 'captured', mark: capture, samples },
+  ] };
+  const state = validate(journal, id);
+  assert.deepEqual(state.groups.map(g => [g.count, g.suppressedAlerts, g.firstSeen, g.lastSeen]), [
+    [2, 1, firstSeen, lastSeen], [1, 0, intent.at, intent.at], [2, 1, intent.at, intent.at],
+  ]);
+  assert.deepEqual(state.samples.filter(sample => sample.group === 0).map(sample => sample.at), [lastSeen, firstSeen]);
+});
+
 test('malformed capture samples spend the reservation but earn no execution receipts', async t => {
   temporaryState(t);
   for (const fault of ['duplicate', 'bad-id', 'bad-time', 'bad-digest', 'bad-group', 'extra-key', 'changed-prior']) {
