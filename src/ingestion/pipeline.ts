@@ -4,8 +4,8 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from '
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireRun, RunStore } from '../store.ts';
-import { captureBatch, type JobRecord } from './capture.ts';
-import { groupBatch, type FailureGroup } from './sentinel.ts';
+import { captureBatch, captureRollingPass, jobsPerPass, rollingCapturePlan, rollingPassCount, type JobRecord } from './capture.ts';
+import { groupBatch, type FailureGroup, type SentinelResult } from './sentinel.ts';
 
 type Command = 'start' | 'collect' | 'replay' | 'inspect' | 'investigate';
 type Outcome = 'supported_diagnosis' | 'ambiguous_upstream' | 'unsupported_evidence';
@@ -19,12 +19,23 @@ type Binding = {
   receipt: Receipt | null;
   blocked: boolean;
 };
-type Ledger = { schema: 1; kind: 'batch'; id: string; records: readonly JobRecord[]; bindings: Binding[] };
+type Ledger = { schema: 1; kind: 'batch' | 'rolling-batch'; id: string; records: readonly JobRecord[]; bindings: Binding[] };
+type RollingOperation = { command: 'start' | 'inspect' } | { command: 'collect'; pass: number } |
+  { command: 'investigate'; pass: number; fingerprint: string };
+export const callsPerRollingGroup = 2;
+export const rollingCallBudget = 6;
 type Child = { started: string; receipt: Receipt | null };
 type Investigation = { state: 'pending' | 'interrupted' | 'failed' | 'finished'; outcome?: Outcome; childId?: string };
 
 // Replay passes both copies through the sentinel, which caps input at 512 records.
 const maxRecords = 256;
+const inspectTimeoutMs = 10_000;
+const launchTimeoutMs = 180_000;
+// Rolling steps may inspect every previously reserved investigation, then launch
+// and inspect one child. Reserve the full bound before starting a timed step.
+export const rollingReadBudgetMs = (rollingCallBudget / callsPerRollingGroup) * inspectTimeoutMs + 5_000;
+export const rollingCollectBudgetMs = 2 * rollingReadBudgetMs;
+export const rollingInvestigationBudgetMs = rollingReadBudgetMs + launchTimeoutMs + inspectTimeoutMs;
 const maxOutput = 32 * 1024;
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const cwd = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,36 +58,77 @@ function shape(value: unknown, keys: readonly string[]) {
   return row;
 }
 
-function readLedger(store: RunStore, id: string) {
+// The sentinel sorts by timestamp/UUID. Keep execution order in the rolling ledger
+// so that six consecutive records identify a pass even when timestamps tie.
+function inCaptureOrder(input: readonly unknown[], grouped: SentinelResult): JobRecord[] {
+  const byId = new Map(grouped.records.map(record => [record.requestId, record]));
+  return input.map(value => {
+    const id = object(value).requestId;
+    const record = typeof id === 'string' ? byId.get(id) : undefined;
+    requireRun(record, 'Missing rolling occurrence');
+    return record;
+  });
+}
+
+function captureSlot(record: JobRecord) {
+  if (record.outcome === 'unclassified') return null;
+  if (record.outcome === 'failed') return `${record.job}:${record.incidentId === 'B01' ? 'missing' : 'B05'}`;
+  return `${record.job}:${record.pages.at(-1)?.cursor}`;
+}
+
+function checkPass(records: readonly JobRecord[], pass: number) {
+  const { reconciliation, upstream, controls } = rollingCapturePlan(pass);
+  // The schedule selects omitted-cursor inputs, not a required failure outcome.
+  const expected = ['daily-import:missing', 'daily-import:missing',
+    ...(reconciliation ? ['reconcile-import:missing'] : []),
+    ...(upstream ? ['daily-import:B05', 'daily-import:B05'] : []),
+    ...Array.from({ length: controls }, () => 'daily-import:end')];
+  requireRun(records.length === jobsPerPass && records.every((record, i) => captureSlot(record) === expected[i]),
+    'Unexpected rolling capture');
+}
+
+function readBinding(input: unknown, id: string, groups: ReadonlyMap<string, FailureGroup>): Binding {
+  const row = shape(input, ['fingerprint', 'childId', 'incidentId', 'intendedAt', 'started', 'receipt', 'blocked']);
+  const { fingerprint, intendedAt, started, blocked } = row;
+  requireRun(hex(fingerprint) && utc(intendedAt) && (started === null || hex(started)) &&
+    typeof blocked === 'boolean', 'Invalid child binding');
+  const group = groups.get(fingerprint);
+  const expected = childId(id, fingerprint);
+  requireRun(group && row.incidentId === group.incidentId && row.childId === expected, 'Conflicting child binding');
+  let receipt: Receipt | null = null;
+  if (row.receipt !== null) {
+    const saved = shape(row.receipt, ['digest', 'outcome']);
+    requireRun(started && !blocked && hex(saved.digest) && outcome(saved.outcome) &&
+      compatible(group.incidentId, saved.outcome), 'Invalid investigation receipt');
+    receipt = { digest: saved.digest, outcome: saved.outcome };
+  }
+  return { fingerprint, childId: expected, incidentId: group.incidentId, intendedAt, started, receipt, blocked };
+}
+
+function checkRollingLimits(records: readonly JobRecord[], bindings: readonly Binding[]) {
+  requireRun(records.length <= rollingPassCount * jobsPerPass &&
+    bindings.length * callsPerRollingGroup <= rollingCallBudget, 'Invalid rolling limits');
+  for (let offset = 0; offset < records.length; offset += jobsPerPass) {
+    checkPass(records.slice(offset, offset + jobsPerPass), offset / jobsPerPass + 1);
+  }
+}
+
+function readLedger(store: RunStore, id: string, expectedKind: Ledger['kind'] | 'either') {
   const raw = shape(store.read(), ['schema', 'kind', 'id', 'records', 'bindings']);
-  requireRun(raw.schema === 1 && raw.kind === 'batch' && raw.id === id && Array.isArray(raw.records) &&
+  const { kind } = raw;
+  requireRun(kind === 'batch' || kind === 'rolling-batch', 'Invalid batch kind');
+  requireRun(expectedKind === 'either' || kind === expectedKind, 'Command not allowed for this batch kind');
+  requireRun(raw.schema === 1 && raw.id === id && Array.isArray(raw.records) &&
     raw.records.length <= maxRecords && Array.isArray(raw.bindings), 'Invalid batch ledger');
   const grouped = groupBatch(raw.records);
   requireRun(!grouped.totals.replayed && raw.bindings.length <= grouped.groups.length, 'Conflicting batch ledger');
   const groups = new Map(grouped.groups.map(group => [group.fingerprint, group]));
-  const fingerprints = new Set<string>();
-  const children = new Set<string>();
-  const bindings = raw.bindings.map((input: unknown): Binding => {
-    const row = shape(input, ['fingerprint', 'childId', 'incidentId', 'intendedAt', 'started', 'receipt', 'blocked']);
-    const { fingerprint, intendedAt, started, blocked } = row;
-    requireRun(hex(fingerprint) && utc(intendedAt) && (started === null || hex(started)) &&
-      typeof blocked === 'boolean', 'Invalid child binding');
-    const group = groups.get(fingerprint);
-    const expected = childId(id, fingerprint);
-    requireRun(group && row.incidentId === group.incidentId && row.childId === expected &&
-      !fingerprints.has(fingerprint) && !children.has(expected), 'Conflicting child binding');
-    fingerprints.add(fingerprint);
-    children.add(expected);
-    let receipt: Receipt | null = null;
-    if (row.receipt !== null) {
-      const saved = shape(row.receipt, ['digest', 'outcome']);
-      requireRun(started && !blocked && hex(saved.digest) && outcome(saved.outcome) &&
-        compatible(group.incidentId, saved.outcome), 'Invalid investigation receipt');
-      receipt = { digest: saved.digest, outcome: saved.outcome };
-    }
-    return { fingerprint, childId: expected, incidentId: group.incidentId, intendedAt, started, receipt, blocked };
-  });
-  const ledger: Ledger = { schema: 1, kind: 'batch', id, records: grouped.records, bindings };
+  const bindings = raw.bindings.map((input: unknown) => readBinding(input, id, groups));
+  requireRun(new Set(bindings.map(binding => binding.fingerprint)).size === bindings.length &&
+    new Set(bindings.map(binding => binding.childId)).size === bindings.length, 'Duplicate child binding');
+  const records = kind === 'batch' ? grouped.records : inCaptureOrder(raw.records, grouped);
+  if (kind === 'rolling-batch') checkRollingLimits(records, bindings);
+  const ledger: Ledger = { schema: 1, kind, id, records, bindings };
   return { ledger, grouped };
 }
 
@@ -91,7 +143,7 @@ function child(store: RunStore, binding: Binding, mode: 'start' | 'resume' | 'in
   return spawnSync(process.execPath, args, {
     cwd, env: { NIGHTOPS_STATE_DIR: store.dir, OLLAMA_BASE_URL: 'http://127.0.0.1:11434', OLLAMA_MODEL: 'qwen2.5:1.5b' },
     shell: false, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: maxOutput,
-    timeout: mode === 'inspect' ? 10_000 : 180_000, killSignal: 'SIGKILL',
+    timeout: mode === 'inspect' ? inspectTimeoutMs : launchTimeoutMs, killSignal: 'SIGKILL',
   });
 }
 
@@ -120,7 +172,20 @@ function checkTimeline(path: string, text: string) {
   } finally { closeSync(fd); }
 }
 
-function inspectChild(store: RunStore, binding: Binding): Child {
+function checkFreshEvents(events: readonly Record<string, unknown>[], start: string) {
+  const pid = events[0].pid;
+  let previous = start;
+  for (const row of events) {
+    requireRun(row.pid === pid && utc(row.at) && row.at >= previous && row.event !== 'hold_after_detective',
+      'Invalid rolling child timing or process');
+    previous = row.at;
+  }
+  const calls = events.filter(row => row.event === 'agent_call_reserved');
+  requireRun(calls.length === callsPerRollingGroup && calls[0].agentId === 'detective' &&
+    calls[1].agentId === 'reviewer' && calls.every(row => row.attempt === 1), 'Invalid rolling call receipt');
+}
+
+function inspectChild(store: RunStore, binding: Binding, freshOnly = false, notAfter?: string): Child {
   const result = child(store, binding, 'inspect');
   requireRun(!result.error && result.status === 0 && result.stdout.endsWith('\n'), 'Child state is unavailable or failed');
   const lines = result.stdout.slice(0, -1).split('\n');
@@ -131,10 +196,12 @@ function inspectChild(store: RunStore, binding: Binding): Child {
   requireRun(first.event === 'run_started' && utc(first.at) && first.at >= binding.intendedAt, 'Mismatched child origin');
   const started = digest(lines[0]);
   requireRun(binding.started === null || started === binding.started, 'Child origin changed');
-  const last = events.at(-1)!;
+  const last = events[events.length - 1];
   let receipt: Receipt | null = null;
   if (last.event === 'finished') {
     requireRun(outcome(last.outcome) && compatible(binding.incidentId, last.outcome), 'Invalid child decision');
+    if (freshOnly) checkFreshEvents(events, first.at);
+    requireRun(notAfter === undefined || (utc(last.at) && last.at <= notAfter), 'Rolling receipt crossed a capture boundary');
     checkTimeline(join(store.dir, binding.childId, 'timeline.jsonl'), result.stdout);
     receipt = { digest: digest(result.stdout), outcome: last.outcome };
   }
@@ -158,7 +225,7 @@ function launch(store: RunStore, ledger: Ledger, binding: Binding, mode: 'start'
     : result.signal !== null;
   try {
     requireRun(interrupted || (!result.error && result.status === 0), 'Child execution failed');
-    const state = inspectChild(store, binding);
+    const state = inspectChild(store, binding, ledger.kind === 'rolling-batch');
     // Only a validated partial child is resumable after an interrupted invocation.
     requireRun(interrupted ? !state.receipt : state.receipt, 'Child execution and state disagree');
     remember(store, ledger, binding, state);
@@ -172,6 +239,10 @@ function launch(store: RunStore, ledger: Ledger, binding: Binding, mode: 'start'
 }
 
 function investigate(store: RunStore, ledger: Ledger, group: FailureGroup, binding?: Binding): Child {
+  if (ledger.kind === 'rolling-batch') {
+    requireRun(!binding && ledger.bindings.every(value => value.receipt && !value.blocked) &&
+      (ledger.bindings.length + 1) * callsPerRollingGroup <= rollingCallBudget, 'Rolling model reservation refused');
+  }
   if (binding) {
     let state: Child;
     try {
@@ -191,6 +262,8 @@ function investigate(store: RunStore, ledger: Ledger, group: FailureGroup, bindi
   requireRun(!ledger.bindings.some(value => value.childId === id) && missing(join(store.dir, id)), 'Child ID collision');
   const intent: Binding = { fingerprint: group.fingerprint, childId: id, incidentId: group.incidentId,
     intendedAt: new Date().toISOString(), started: null, receipt: null, blocked: false };
+  // In a rolling ledger, each durable binding also reserves both agent calls.
+  // Keep that reservation even when launch or completion cannot be confirmed.
   ledger.bindings.push(intent);
   // Never start again after this write: if the child is absent on recovery, its
   // execution cannot be established. Stop instead of guessing it never ran.
@@ -222,49 +295,130 @@ function summarize(group: FailureGroup, investigation: Investigation) {
   };
 }
 
-export async function runBatch(command: Command, id: string) {
-  const initial: Ledger = { schema: 1, kind: 'batch', id, records: [], bindings: [] };
-  const store = new RunStore(id, command === 'start' ? 'start' : command === 'inspect' ? 'inspect' : 'resume', initial);
+function describe(store: RunStore, ledger: Ledger, group: FailureGroup, live: boolean, notAfter?: string) {
+  const binding = ledger.bindings.find(value => value.fingerprint === group.fingerprint);
+  const id = childId(ledger.id, group.fingerprint);
+  if (binding?.blocked) return summarize(group, { state: 'failed', childId: id });
+  const rolling = ledger.kind === 'rolling-batch';
+  if (rolling && binding && !binding.receipt) return summarize(group, { state: 'interrupted', childId: id });
   try {
-    let { ledger, grouped } = readLedger(store, id);
+    const state = live ? investigate(store, ledger, group, binding) : binding && inspectChild(store, binding, rolling, notAfter);
+    if (!state) return summarize(group, { state: 'pending' });
+    if (!state.receipt) return summarize(group, { state: 'interrupted', childId: id });
+    return summarize(group, { state: 'finished', childId: id, outcome: state.receipt.outcome });
+  } catch {
+    return summarize(group, { state: 'failed', childId: id });
+  }
+}
+
+type Incident = ReturnType<typeof summarize>;
+
+function describeBatch(store: RunStore, ledger: Ledger, groups: readonly FailureGroup[], command: Command,
+  boundaries?: ReadonlyMap<string, string>) {
+  const requireFinished = ledger.kind === 'rolling-batch' || command === 'investigate';
+  let ok = true;
+  const incidents = groups.map(group => {
+    const live = ledger.kind === 'batch' && command === 'investigate' && ok;
+    const incident = describe(store, ledger, group, live, boundaries?.get(group.fingerprint));
+    const { state } = incident.investigation;
+    ok &&= state !== 'failed' && (!requireFinished || state !== 'interrupted');
+    return incident;
+  });
+  return { ok, incidents };
+}
+
+function checkCompletedRolling(ledger: Ledger, grouped: SentinelResult) {
+  const { records, bindings } = ledger;
+  requireRun(records.length === rollingPassCount * jobsPerPass && bindings.length === grouped.groups.length &&
+    bindings.every(binding => binding.started && binding.receipt && !binding.blocked), 'Rolling batch is not complete');
+  requireRun(records.every((record, i) => utc(record.at) && (!i || record.at >= records[i - 1].at)),
+    'Rolling capture timestamps are out of order');
+  const bindingsByFingerprint = new Map(bindings.map(binding => [binding.fingerprint, binding]));
+  const boundaries = new Map<string, string>();
+  for (const group of grouped.groups) {
+    const index = records.findIndex(record => group.requestIds.includes(record.requestId));
+    requireRun(index >= 0, 'Missing rolling group origin');
+    const end = index + jobsPerPass - index % jobsPerPass;
+    const binding = bindingsByFingerprint.get(group.fingerprint);
+    requireRun(binding && binding.intendedAt >= records[end - 1].at, 'Mismatched rolling investigation boundary');
+    if (end < records.length) boundaries.set(group.fingerprint, records[end].at);
+  }
+  return boundaries;
+}
+
+async function appendCapture(store: RunStore, ledger: Ledger, pass?: number) {
+  const captured = pass === undefined ? await captureBatch() : await captureRollingPass(pass);
+  if (pass !== undefined) checkPass(captured, pass);
+  requireRun(ledger.records.length + captured.length <= maxRecords, 'Batch occurrence limit reached');
+  const input = [...ledger.records, ...captured];
+  const grouped = groupBatch(input);
+  requireRun(!grouped.totals.replayed, 'Conflicting newly captured request ID');
+  ledger.records = pass === undefined ? grouped.records : inCaptureOrder(input, grouped);
+  store.save(ledger);
+  return { grouped, added: captured.length };
+}
+
+function checkRollingCollect(store: RunStore, ledger: Ledger, grouped: SentinelResult, pass: number) {
+  requireRun(ledger.records.length === (pass - 1) * jobsPerPass &&
+    grouped.groups.every(group => describe(store, ledger, group, false).investigation.state === 'finished'),
+  'Rolling collect requires a completed boundary');
+}
+
+function investigateRollingGroup(store: RunStore, ledger: Ledger, grouped: SentinelResult, incidents: Incident[],
+  { pass, fingerprint }: Extract<RollingOperation, { command: 'investigate' }>, ok: boolean) {
+  const prior = groupBatch(ledger.records.slice(0, -jobsPerPass)).groups;
+  const index = incidents.findIndex(incident => incident.fingerprint === fingerprint);
+  requireRun(ok && ledger.records.length === pass * jobsPerPass && index >= 0 &&
+    incidents[index].investigation.state === 'pending' && prior.every(group => incidents.some(incident =>
+      incident.fingerprint === group.fingerprint && incident.investigation.state === 'finished')),
+  'Rolling investigation requires an unbound new group');
+  incidents[index] = describe(store, ledger, grouped.groups[index], true);
+  return incidents[index].investigation.state === 'finished';
+}
+
+export async function runBatch(command: Command, id: string) {
+  if (command !== 'start' && command !== 'inspect') {
+    // Refuse a rolling ledger before even attempting to acquire a writer lease.
+    const view = new RunStore(id, 'inspect');
+    try { requireRun(object(view.read()).kind === 'batch', 'Command not allowed for this batch kind'); }
+    finally { view.close(); }
+  }
+  return (await executeBatch(command, id)).report;
+}
+
+export function runRollingBatch(id: string, operation: RollingOperation) {
+  return executeBatch(operation.command, id, operation);
+}
+
+async function executeBatch(command: Command, id: string, rolling?: RollingOperation) {
+  const kind = rolling ? 'rolling-batch' : 'batch';
+  const initial: Ledger = { schema: 1, kind, id, records: [], bindings: [] };
+  const mode = command === 'start' ? 'start' : command === 'inspect' ? 'inspect' : 'resume';
+  const store = new RunStore(id, mode, initial);
+  try {
+    let { ledger, grouped } = readLedger(store, id, !rolling && command === 'inspect' ? 'either' : kind);
+    const handoff = !rolling && ledger.kind === 'rolling-batch';
+    const boundaries = handoff ? checkCompletedRolling(ledger, grouped) : undefined;
+
     let added = 0;
-    let suppressedReplays = 0;
-    if (command === 'start' || command === 'collect') {
-      const captured = await captureBatch();
-      requireRun(ledger.records.length + captured.length <= maxRecords, 'Batch occurrence limit reached');
-      grouped = groupBatch([...ledger.records, ...captured]);
-      requireRun(!grouped.totals.replayed, 'Conflicting newly captured request ID');
-      added = captured.length;
-      ledger.records = grouped.records;
-      store.save(ledger);
-    } else if (command === 'replay') {
-      const replay = groupBatch([...ledger.records, ...ledger.records]);
-      requireRun(replay.totals.replayed === ledger.records.length, 'Replay changed occurrence identity');
-      suppressedReplays = replay.totals.replayed;
-      grouped = replay;
+    if (rolling?.command === 'collect') {
+      checkRollingCollect(store, ledger, grouped, rolling.pass);
+      ({ grouped, added } = await appendCapture(store, ledger, rolling.pass));
+    } else if (!rolling && (command === 'start' || command === 'collect')) {
+      ({ grouped, added } = await appendCapture(store, ledger));
+    }
+    if (command === 'replay') {
+      grouped = groupBatch([...ledger.records, ...ledger.records]);
+      requireRun(grouped.totals.replayed === ledger.records.length, 'Replay changed occurrence identity');
     }
 
-    let ok = true;
-    const incidents = grouped.groups.map(group => {
-      const binding = ledger.bindings.find(value => value.fingerprint === group.fingerprint);
-      let investigation: Investigation = { state: 'pending' };
-      try {
-        requireRun(!binding?.blocked, 'Child investigation is blocked');
-        const live = command === 'investigate' && ok;
-        const state = live ? investigate(store, ledger, group, binding) : binding ? inspectChild(store, binding) : null;
-        if (state) {
-          investigation = { state: state.receipt ? 'finished' : 'interrupted', outcome: state.receipt?.outcome,
-            childId: childId(ledger.id, group.fingerprint) };
-          if (live && !state.receipt) ok = false;
-        }
-      } catch {
-        ok = false;
-        investigation = { state: 'failed', childId: childId(ledger.id, group.fingerprint) };
-      }
-      return summarize(group, investigation);
-    });
-    const { unique, healthy, failed, alerts, suppressed } = grouped.totals;
-    return { ok, command, id, metrics: { added, unique, healthy, failed, alerts, suppressedAlerts: suppressed,
-      suppressedReplays }, incidents };
+    let { ok, incidents } = describeBatch(store, ledger, grouped.groups, command, boundaries);
+    if (rolling?.command === 'investigate') ok = investigateRollingGroup(store, ledger, grouped, incidents, rolling, ok);
+    if (handoff) requireRun(ok && incidents.every(item => item.investigation.state === 'finished'),
+      'Rolling completion receipts could not be verified');
+    const { unique, healthy, failed, alerts, suppressed, replayed } = grouped.totals;
+    const report = { ok, command, id, metrics: { added, unique, healthy, failed, alerts, suppressedAlerts: suppressed,
+      suppressedReplays: replayed }, incidents };
+    return { report, records: ledger.records, bindings: ledger.bindings };
   } finally { store.close(); }
 }

@@ -1,11 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { AgentWorkflowRunner, OmegaRuntime, ToolRegistry, defineWorkflow, toolStep,
   type JsonObject, type ToolDefinition } from '@future-agi/omega-core';
-import { createPublicClient, PublicCloudError, verifyPublicCandidate } from './public.ts';
+import { candidateBranch, createPublicClient, PublicCloudError, verifyPublicCandidate, verifyRefs } from './public.ts';
 
 const project = 'akshaybode_nightops-ai';
 const organization = 'akshaybode';
-const branch = 'codex/b01-cursor';
 const workflowId = 'nightops-b01-public-gate';
 const stepId = 'verify-public-candidate';
 const gate = { id: 9, name: 'Sonar way' };
@@ -80,8 +79,9 @@ function readStatus(value: unknown) {
 type ToolEvidence = JsonObject & { ok: boolean };
 
 export async function verifyPublicGate(client: ReturnType<typeof createPublicClient>, pr: number,
-  headSha: string, patchSha: string): Promise<ToolEvidence> {
-  const github = await verifyPublicCandidate(client, pr, headSha, patchSha);
+  headSha: string, patchSha: string, localBaseSha?: string): Promise<ToolEvidence> {
+  const github = await verifyPublicCandidate(client, pr, headSha, patchSha, localBaseSha);
+  const branch = candidateBranch(headSha);
   const pullRequest = String(pr);
   const latestMain = async () => {
     const { analyses } = object(await client.sonar('project_analyses/search', { project, branch: 'main', ps: '1' }));
@@ -98,10 +98,11 @@ export async function verifyPublicGate(client: ReturnType<typeof createPublicCli
       const row = object(value);
       requireSonar(typeof row.key === 'string' && /^[1-9][0-9]{0,15}(?![\s\S])/.test(row.key), 'sonar_pr_rejected');
       return row;
-    }).filter(row => row.key === pullRequest);
+    }).filter(row => row.key === pullRequest || row.branch === branch);
     requireSonar(rows.length === 1, 'sonar_pr_rejected');
     const row = rows[0];
-    requireSonar(row.branch === branch && row.target === 'main' && object(row.commit).sha === headSha, 'sonar_pr_rejected');
+    requireSonar(row.key === pullRequest && row.branch === branch && row.target === 'main' &&
+      object(row.commit).sha === headSha, 'sonar_pr_rejected');
     return { analysisDate: analysisDate(row.analysisDate), status: gateStatus(object(row.status).qualityGateStatus) };
   };
   const analysisId = await latestMain();
@@ -114,11 +115,7 @@ export async function verifyPublicGate(client: ReturnType<typeof createPublicCli
     (github.sonarConclusion === 'failure') === (pull.status === 'ERROR'), 'sonar_pr_rejected');
   requireSonar(isDeepStrictEqual(await readPr(), sonarPr) && await latestMain() === analysisId, 'sonar_analysis_changed');
   // The GitHub proof already performed the full read. Check just the refs again after Sonar.
-  for (const [ref, sha] of [['main', github.baseSha], [branch, headSha]]) {
-    const data = record(await client.github(`git/ref/heads/${ref}`));
-    const target = record(data?.object);
-    if (data?.ref !== `refs/heads/${ref}` || target?.type !== 'commit' || target.sha !== sha) throw new PublicCloudError('ref_changed');
-  }
+  await verifyRefs(client, github.baseSha, headSha);
   const evidence = { github, sonar: { region: 'EU', project, organization, gate,
     main: { analysisId, revision: github.baseSha, ...main },
     pullRequest: { key: pullRequest, branch, target: 'main', headSha, ...sonarPr, ...pull } } };
@@ -135,15 +132,20 @@ export async function inspectCandidate(batchId: string) {
       local.failure !== null || local.attemptId !== attemptId || local.editorIntents !== 2 ||
       local.editorUsage.unknownIntents !== 0 || !local.patch || local.patch.path !== `${attemptId}/review.patch` ||
       !/^[a-f0-9]{64}(?![\s\S])/.test(local.patch.sha256)) throw new RepairError('gate', 'local_candidate_required');
-  return { attemptId, patch: { sha256: local.patch.sha256 } };
+  const prepare = local.entries[0];
+  const baseSha = record(prepare?.receipt)?.baseSha;
+  if (prepare?.step !== 'prepare' || typeof baseSha !== 'string') throw new RepairError('gate', 'local_base_rejected');
+  return { attemptId, patch: { sha256: local.patch.sha256 }, baseSha };
 }
 
 export async function gateRepairCandidate(batchId: string, pr: number, headSha: string) {
   return runPublicCandidateGate(await inspectCandidate(batchId), pr, headSha);
 }
 
+type CandidateReceipt = { attemptId: string; patch: { sha256: string }; baseSha?: string };
+
 /** Public proof only; the CLI supplies this receipt after local inspection. */
-export async function runPublicCandidateGate({ attemptId, patch }: { attemptId: string; patch: { sha256: string } },
+export async function runPublicCandidateGate({ attemptId, patch, baseSha }: CandidateReceipt,
   pr: number, headSha: string, transport?: Parameters<typeof createPublicClient>[0]) {
   const report = { workflowId, attemptId, pr, headSha, patch, humanReviewRequired: true, releaseBlocked: true };
   let calls = 0;
@@ -154,7 +156,7 @@ export async function runPublicCandidateGate({ attemptId, patch }: { attemptId: 
     annotations: { readOnly: true, destructive: false, idempotent: true },
     async execute() {
       if (++calls !== 1) throw new Error('unexpected_repeat');
-      try { result = await verifyPublicGate(createPublicClient(transport), pr, headSha, patch.sha256); }
+      try { result = await verifyPublicGate(createPublicClient(transport), pr, headSha, patch.sha256, baseSha); }
       catch (error) {
         result = { ok: false, error: error instanceof PublicCloudError ? error.reason :
           error instanceof SonarEvidenceError ? error.message : 'public_verification_failed' };

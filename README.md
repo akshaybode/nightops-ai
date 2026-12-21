@@ -65,6 +65,65 @@ The sixth invocation uses an explicit end marker and succeeds. Replaying the sam
 
 The batch commands print JSON. Each window has a private ledger under `~/.local/state/nightops-ai/<window>/` and one saved investigation per fingerprint. A ledger holds 256 executions at most, allowing 42 full collections. Use a fresh window after a code or evidence change. Repeated investigation checks each saved timeline and reuses completed work. If an investigation is blocked, preserve the ledger for review. A saved intent with missing child state cannot safely be retried.
 
+## See a new incident arrive mid-run
+
+The original overnight run above investigated the three groups it saw on the first pass. A **separate rolling exercise** changes the workload while the program runs. The importer, validator, grouping code and two Omega agents operate on real executions with synthetic responses. The input schedule controls when a fault first appears. The investigator selects work from pending fingerprints in the ledger.
+
+| Pass | Change in the input | Expected new calls |
+| --- | --- | ---: |
+| 1 | The daily importer receives two pages and no final cursor | 2 |
+| 2–3 | New daily failures repeat that symptom | 0 |
+| 4 | Reconciliation encounters the same error for the first time | 2 |
+| 5 | Both jobs repeat | 0 |
+| 6 | A missing source and a timeout produce the same outward error | 2 |
+| 7 | All three symptoms recur | 0 |
+
+With [the local model ready](docs/SETUP.md) on the defective base, run this short exercise from the project root. It takes several minutes on a CPU.
+
+```bash
+id="rolling-$(date +%s)"
+node src/rolling.ts start "$id"
+node src/rolling.ts inspect "$id"
+node src/rolling.ts resume "$id"
+```
+
+Look for 42 jobs, 22 failures, 19 repeats and three groups. The third group needs human review. Check each pass's `newGroups` and `reservedModelCalls`. Completed work is read from disk on resume. If an investigation may already have started and its result is uncertain, preserve the state for inspection. Each new group reserves two of six local calls. The rolling exercise cannot edit files in the repository or create PRs.
+
+<details>
+<summary>Recorded short run · 21 December 2026 · 42 executions</summary>
+
+These UTC times come from the seven completed passes and their child timelines. Each pair of reservations ran Detective and then Reviewer. Repeated symptoms kept their original investigation. The ambiguous fetch failure required a person.
+
+| Pass | Start (UTC) | Failures | Repeats | New investigation | Model reservations (UTC) |
+| ---: | --- | ---: | ---: | --- | --- |
+| 1 | 12:26:28.912 | 2 | 1 | daily-import B01 | 12:26:36.332, 12:26:45.050 |
+| 2 | 12:27:05.962 | 2 | 2 | — | — |
+| 3 | 12:27:15.586 | 2 | 2 | — | — |
+| 4 | 12:27:26.682 | 3 | 2 | reconcile-import B01 | 12:27:40.355, 12:27:52.321 |
+| 5 | 12:28:03.008 | 3 | 3 | — | — |
+| 6 | 12:28:16.842 | 5 | 4 | daily-import B05 | 12:28:37.044, 12:28:40.138 |
+| 7 | 12:28:48.267 | 5 | 5 | — | — |
+
+The run ended at 12:29:06.152 UTC with 20 healthy jobs and 22 failures. Of those failures, 19 repeated a known symptom. Resuming the completed run returned the identical report. No edits were allowed in this exercise.
+
+</details>
+
+In a development rehearsal we stopped the process after two completed passes. A different process resumed the same exercise, investigated the later arrivals and finished with reservations of `2, 0, 0, 2, 0, 2, 0`. The last group was escalated. A second resume returned identical output. This interrupted check is separate from the original 27-pass run.
+
+For a separate long exercise use a fresh ID and `node src/rolling.ts start "$id" overnight`. The target is seven passes 65 minutes apart. The overnight profile checks the boot clock and rejects a start more than five minutes late. It records a restart separately and caps elapsed time at 6 hours 45 minutes. The Windows host also accepts `-Profile rolling-overnight`. A short test or an interrupted exercise cannot establish continuous overnight operation. The [original recorded shift](runs/n08-20dec-overnight-01/README.md) remains the qualification record.
+
+### Follow the repair into review
+
+After the rolling exercise completes, use its `batchId` in place of the batch window in the [supervised repair steps](#propose-a-repair-for-the-missing-cursor). Only a supported daily B01 qualifies. The original test, an isolated Tirion edit and verification of the unchanged tests must all succeed before review. A human controls publication. Keep the local receipt on the same checkout.
+
+For an already approved and published draft, the read-only command below invokes Omega's GitHub and Sonar verification. Use the full expected head commit and the actual PR number. It cannot create a branch or PR.
+
+```bash
+node src/repair.ts gate "$batch_id" B01 "$pr_number" "$head_sha"
+```
+
+The verifier checks the exact local base revision for new candidates, single-file diff, CI results, branch references and matching Sonar results. In a live check, the original draft returned `ref_changed` when its original base no longer matched main. It retains its pinned historical branch. The next candidate uses `codex/b01-cursor-v2`. A passed automatic analysis can still omit new-code coverage. Human review remains required and the strict release decision stays blocked.
+
 ## Propose a repair for the missing cursor
 
 On the [configured WSL host](docs/SETUP.md), start from a clean defective base after the investigation above. This uses the existing Tirion subscription and sends the synthetic importer to the model. Check quota first.

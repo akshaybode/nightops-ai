@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import type { inspectCandidate } from '../cloud/candidate.ts';
-import type { reconcileDraft } from '../cloud/public.ts';
+import type { runPublicCandidateGate } from '../cloud/candidate.ts';
+import { candidateBranch, createPublicClient, HISTORICAL_HEAD, reconcileDraft } from '../cloud/public.ts';
 import { RunError, RunStore } from '../store.ts';
 
 const repo = 'akshaybode/nightops-ai';
@@ -13,7 +13,7 @@ const metrics = ['new_maintainability_rating', 'new_security_rating', 'new_relia
 const usageKeys = ['inputTokens', 'outputTokens', 'estimatedUsdMicros', 'subscriptionCoveredUsdMicros'] as const;
 type Metric = typeof metrics[number];
 type Usage = Record<typeof usageKeys[number], number>;
-type Receipt = Awaited<ReturnType<typeof inspectCandidate>>;
+type Receipt = Parameters<typeof runPublicCandidateGate>[0];
 type Draft = Awaited<ReturnType<typeof reconcileDraft>>;
 type ReworkResult = { ok: boolean; error?: string; patchSha?: string; usage: Usage | null };
 export type RecoveryServices = {
@@ -25,7 +25,7 @@ export type RecoveryServices = {
 type Options = { holdAfterDraft?: boolean; emit?: (event: object) => void };
 const stamp = () => ({ at: new Date().toISOString(), pid: process.pid });
 type Stamp = ReturnType<typeof stamp>;
-type Identity = { runKey: string; receipt: Receipt; draft: Draft };
+type Identity = { runKey: string; receipt: Pick<Receipt, 'attemptId' | 'patch'>; draft: Draft };
 type Verdict = 'passed' | 'failed' | 'unverified' | 'dirty' | 'actionable';
 type Scan = Stamp & { verdict: Verdict; metric: Metric | null };
 type Local = Stamp & { status: 'local_patch' | 'rework_failed' | 'rework_invalid'; usage: Usage | null; patchSha: string | null };
@@ -89,7 +89,8 @@ function classify(value: unknown, { receipt, draft }: Identity): Pick<Scan, 'ver
       typeof g.workflowRunId !== 'string' || !/^[A-Za-z0-9_-]{1,128}(?![\s\S])/.test(g.workflowRunId) ||
       g.attemptId !== receipt.attemptId || g.pr !== pr || g.headSha !== headSha || row(g.patch).sha256 !== digest ||
       gh.pr !== pr || gh.headSha !== headSha || gh.baseSha !== baseSha || gh.patchSha !== digest ||
-      main.revision !== baseSha || pull.key !== String(pr) || pull.headSha !== headSha) return unverified;
+      main.revision !== baseSha || pull.key !== String(pr) || pull.headSha !== headSha ||
+      pull.target !== 'main' || pull.branch !== candidateBranch(headSha)) return unverified;
   const comparable = main.status === 'OK' && main.ignoredConditions === false && pull.ignoredConditions === false;
   if (g.ok === true && g.outcome === 'automatic_gate_passed' && g.decision === 'public_gate_verified' &&
       comparable && pull.status === 'OK' && gh.sonarConclusion === 'success') return { verdict: 'passed', metric: null };
@@ -134,7 +135,6 @@ function validPatch(dir: string, digest: string) {
 
 export async function recoverPublic(batchId: string, headSha: string, options: Options = {}) {
   const { inspectCandidate, runPublicCandidateGate } = await import('../cloud/candidate.ts');
-  const { createPublicClient, reconcileDraft } = await import('../cloud/public.ts');
   return recover(batchId, headSha, {
     receipt: inspectCandidate,
     draft: sha => reconcileDraft(createPublicClient(), sha),
@@ -162,13 +162,16 @@ export async function recover(batchId: string, headSha: string, services: Recove
   try {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?![\s\S])/.test(batchId) || !hex(headSha, 40)) return blocked(reason);
     reason = 'original_receipt_rejected';
-    const r = await services.receipt(batchId);
-    if (!hex(r.attemptId) || !hex(r.patch.sha256)) return blocked(reason);
-    attemptId = r.attemptId;
-    const receipt = { attemptId, patch: { sha256: r.patch.sha256 } };
+    const { attemptId: receiptId, patch, baseSha: localBaseSha } = await services.receipt(batchId);
+    if (!hex(receiptId) || !hex(patch.sha256)) return blocked(reason);
+    attemptId = receiptId;
+    const receipt = { attemptId, patch: { sha256: patch.sha256 } };
+    const historical = headSha === HISTORICAL_HEAD;
+    if (!historical && !hex(localBaseSha, 40)) return blocked('local_base_rejected');
     reason = 'draft_rejected';
     const d = await services.draft(headSha);
     if (!positive(d.pr) || d.headSha !== headSha || !hex(d.baseSha, 40) || d.baseSha === headSha) return blocked(reason);
+    if (!historical && d.baseSha !== localBaseSha) return blocked('local_base_rejected');
     const draft = { pr: d.pr, headSha, baseSha: d.baseSha };
     const identity = adopted = { runKey: sha256(JSON.stringify([repo, 'B01', draft.baseSha])), receipt, draft };
     const initial: State = { schema: 1, ...identity, checkpoint: stamp(), scans: [], gate: null, local: null };
@@ -213,7 +216,7 @@ export async function recover(batchId: string, headSha: string, services: Recove
     current.scans.push(stamp());
     save();
     let verdict: Pick<Scan, 'verdict' | 'metric'>;
-    try { verdict = classify(await services.gate(receipt, draft.pr, draft.headSha), identity); }
+    try { verdict = classify(await services.gate({ ...receipt, baseSha: localBaseSha }, draft.pr, draft.headSha), identity); }
     catch { verdict = { verdict: 'unverified', metric: null }; }
     if (verdict.verdict === 'actionable') {
       let clean = false;

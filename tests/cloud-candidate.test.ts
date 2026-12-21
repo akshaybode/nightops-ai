@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { runPublicCandidateGate } from '../src/cloud/candidate.ts';
 import { createPublicClient, reconcileDraft } from '../src/cloud/public.ts';
-import { recover } from '../src/repair/recovery.ts';
+import { recover, type RecoveryServices } from '../src/repair/recovery.ts';
 import { temporaryState } from './fixtures.ts';
 
 // Synthetic B01 proof only: neither the local inspector nor real fetch is used.
@@ -14,10 +14,11 @@ const unrelatedSha = 'c'.repeat(40);
 const source = 'sample/importer.ts';
 const repo = { full_name: 'akshaybode/nightops-ai' };
 const project = 'akshaybode_nightops-ai';
-const branch = 'codex/b01-cursor';
+const historical = { pr: 1, headSha: '8f52b3d0fdb265473f888847344d0e2e5292b9d3', branch: 'codex/b01-cursor' };
+const branch = 'codex/b01-cursor-v2';
 const analysisId = 'synthetic-main-73';
 const github = (path: string) => `https://api.github.com/repos/${repo.full_name}/${path}`;
-const draftsUrl = github('pulls?state=all&head=akshaybode%3Acodex%2Fb01-cursor&per_page=2');
+const draftsUrl = (ref: string) => github(`pulls?state=all&head=akshaybode%3A${encodeURIComponent(ref)}&per_page=2`);
 const sonar = (path: string) => `https://sonarcloud.io/api/${path}`;
 const hunk = [
   '     });',
@@ -33,7 +34,8 @@ const header = '@@ -55,7 +55,7 @@';
 const sha256 = createHash('sha256').update(
   `diff --git a/${source} b/${source}\n--- a/${source}\n+++ b/${source}\n${header}\n${hunk}\n`,
 ).digest('hex');
-const receipt = { attemptId: 'd'.repeat(64), patch: { sha256 } };
+const legacyReceipt = { attemptId: 'd'.repeat(64), patch: { sha256 } };
+const receipt = { ...legacyReceipt, baseSha };
 const regression = 'Require pagination regression for importer changes';
 const success = { status: 'completed', conclusion: 'success' };
 const mandatory = ['new_maintainability_rating', 'new_reliability_rating', 'new_security_rating', 'new_security_hotspots_reviewed'];
@@ -41,7 +43,8 @@ type GateStatus = { status: string; ignoredConditions: boolean; conditions: {
   metricKey: string; comparator: string; errorThreshold: string; status: string; actualValue?: string; ignored?: boolean;
 }[] };
 
-function fixture() {
+function fixture(identity = { pr, headSha, branch }) {
+  const { pr, headSha, branch } = identity;
   const head = { sha: headSha, ref: branch, repo };
   const base = { sha: baseSha, ref: 'main', repo };
   const draft = { number: pr, state: 'open', draft: true, head, base };
@@ -78,15 +81,20 @@ function fixture() {
     ...structuredClone(mainStatus.conditions),
     { metricKey: 'new_coverage', comparator: 'LT', errorThreshold: '80', status: 'NO_VALUE' },
   ] };
-  return { pull, drafts: [draft], file, commit, before, after, sonarCheck, testsCheck, run, job, mainAnalysis, sonarPr, gate,
-    mainStatus, pullStatus, refs: { base: baseSha, head: headSha }, finalRefs: { base: baseSha, head: headSha } };
+  const otherSonarPrs: typeof sonarPr[] = branch === historical.branch ? [] : [
+    { ...sonarPr, key: String(historical.pr), branch: historical.branch, commit: { sha: historical.headSha } },
+  ];
+  return { identity, pull, drafts: [draft], file, commit, before, after, sonarCheck, testsCheck, run, job, mainAnalysis,
+    sonarPr, otherSonarPrs, gate, mainStatus, pullStatus, refs: { base: baseSha, head: headSha },
+    finalRefs: { base: baseSha, head: headSha }, finalHeadRef: branch };
 }
 
 type Fixture = ReturnType<typeof fixture>;
 
 function offline(f = fixture(), transportFault?: () => Response | 'timeout') {
+  const { pr, headSha, branch } = f.identity;
   const routes = new Map<string, unknown>([
-    [draftsUrl, f.drafts],
+    [draftsUrl(branch), f.drafts],
     [github(`pulls/${pr}`), f.pull],
     [github(`commits/${headSha}?per_page=2`), f.commit],
     [github(`git/commits/${baseSha}`), { sha: baseSha, tree: { sha: f.before.sha } }],
@@ -96,7 +104,7 @@ function offline(f = fixture(), transportFault?: () => Response | 'timeout') {
       { total_count: 1, workflow_runs: [f.run] }],
     [github('actions/runs/104/attempts/2/jobs?per_page=50'), { total_count: 1, jobs: [f.job] }],
     [sonar(`project_analyses/search?project=${project}&branch=main&ps=1`), { analyses: [f.mainAnalysis] }],
-    [sonar(`project_pull_requests/list?project=${project}`), { pullRequests: [f.sonarPr] }],
+    [sonar(`project_pull_requests/list?project=${project}`), { pullRequests: [f.sonarPr, ...f.otherSonarPrs] }],
     [sonar(`qualitygates/get_by_project?organization=akshaybode&project=${project}`), { qualityGate: f.gate }],
     [sonar(`qualitygates/project_status?analysisId=${analysisId}`), { projectStatus: f.mainStatus }],
     [sonar(`qualitygates/project_status?projectKey=${project}&pullRequest=${pr}`), { projectStatus: f.pullStatus }],
@@ -113,15 +121,18 @@ function offline(f = fixture(), transportFault?: () => Response | 'timeout') {
     }
     for (const [ref, key] of [['main', 'base'], [branch, 'head']] as const) {
       if (url === github(`git/ref/heads/${ref}`)) {
-        const refs = calls.filter(call => call.url === url).length === 1 ? f.refs : f.finalRefs;
-        return Response.json({ ref: `refs/heads/${ref}`, object: { type: 'commit', sha: refs[key] } });
+        const first = calls.filter(call => call.url === url).length === 1;
+        const refs = first ? f.refs : f.finalRefs;
+        const actualRef = !first && key === 'head' ? f.finalHeadRef : ref;
+        return Response.json({ ref: `refs/heads/${actualRef}`, object: { type: 'commit', sha: refs[key] } });
       }
     }
     if (!routes.has(url)) throw new Error(`Unexpected offline URL: ${url}`);
     return Response.json(routes.get(url));
   };
   const transport = { http, now: () => elapsed };
-  return { calls, run: () => runPublicCandidateGate(receipt, pr, headSha, transport),
+  return { calls, run: (local: Parameters<typeof runPublicCandidateGate>[0] = receipt) =>
+    runPublicCandidateGate(local, pr, headSha, transport),
     reconcile: () => reconcileDraft(createPublicClient(transport), headSha) };
 }
 
@@ -134,14 +145,15 @@ test('offline B01 reconciles the existing draft and both live refs', async () =>
   const fake = offline();
   assert.deepEqual(await fake.reconcile(), { pr, headSha, baseSha });
   assert.deepEqual(fake.calls.map(call => [call.options?.method, call.url]), [
-    ['GET', draftsUrl], ['GET', github('git/ref/heads/main')], ['GET', github(`git/ref/heads/${branch}`)],
+    ['GET', draftsUrl(branch)], ['GET', github('git/ref/heads/main')], ['GET', github(`git/ref/heads/${branch}`)],
   ]);
 });
 
 const invalidDrafts: [string, (f: Fixture) => void, string][] = [
   ['absent', f => { f.drafts = []; }, 'pr_rejected'],
   ['closed', f => { f.drafts[0].state = 'closed'; }, 'pr_rejected'],
-  ['duplicate', f => { f.drafts.push({ ...f.drafts[0], number: pr + 1 }); }, 'pr_rejected'],
+  ['duplicate', f => { f.drafts.push({ ...f.drafts[0], state: 'closed', number: pr + 1 }); }, 'pr_rejected'],
+  ['historical branch with a current SHA', f => { f.drafts[0].head = { ...f.drafts[0].head, ref: historical.branch }; }, 'pr_rejected'],
   ['stale', f => { f.refs.head = unrelatedSha; }, 'ref_changed'],
   ['fork', f => { f.drafts[0].head.repo = { full_name: 'fork/nightops-ai' }; }, 'pr_rejected'],
 ];
@@ -153,11 +165,11 @@ for (const [label, change, reason] of invalidDrafts) {
   });
 }
 
-test('offline B01 Omega gate binds the public proofs but cannot certify strict CI', async () => {
+test('offline B01 v2 Omega gate binds the public proofs but cannot certify strict CI', async () => {
   const fake = offline();
   const result = await fake.run();
   assert.partialDeepStrictEqual(result, {
-    workflowId: 'nightops-b01-public-gate', ...receipt, pr, headSha, ok: true, stepStatus: 'succeeded',
+    workflowId: 'nightops-b01-public-gate', ...legacyReceipt, pr, headSha, ok: true, stepStatus: 'succeeded',
     outcome: 'automatic_gate_passed', decision: 'public_gate_verified', humanReviewRequired: true, releaseBlocked: true,
     evidence: {
       github: { pr, headSha, baseSha, patchSha: sha256, sonarCheckId: 101, sonarConclusion: 'success',
@@ -174,7 +186,8 @@ test('offline B01 Omega gate binds the public proofs but cannot certify strict C
   assert.match(result.workflowRunId ?? '', /^[A-Za-z0-9_-]+$/);
   assert.deepEqual(fake.calls.slice(-2).map(call => call.url),
     [github('git/ref/heads/main'), github(`git/ref/heads/${branch}`)]);
-  assert.equal(fake.calls.length, 20);
+  assert.equal(fake.calls[0].url, draftsUrl(branch));
+  assert.equal(fake.calls.length, 21);
   for (const { url, options } of fake.calls) {
     const parsed = new URL(url);
     assert.equal(parsed.username + parsed.password, '');
@@ -186,7 +199,49 @@ test('offline B01 Omega gate binds the public proofs but cannot certify strict C
   }
 });
 
+test('offline B01 historical PR 1 keeps its pinned branch but cannot pass on previous main', async () => {
+  const original = offline(fixture(historical));
+  assert.partialDeepStrictEqual(await original.run(legacyReceipt), {
+    ok: true, pr: historical.pr, releaseBlocked: true, humanReviewRequired: true,
+    evidence: { sonar: { pullRequest: { branch: historical.branch } } },
+  });
+  assert.equal(original.calls[0].url, draftsUrl(historical.branch));
+  const stale = fixture(historical);
+  stale.refs.base = unrelatedSha;
+  assertBlocked(await offline(stale).run(legacyReceipt), 'ref_changed');
+  // Moving the PR's advertised base cannot change its head commit's parent.
+  stale.pull.base.sha = unrelatedSha;
+  assertBlocked(await offline(stale).run(legacyReceipt), 'commit_rejected');
+});
+
+test('offline B01 v2 gate rejects missing, malformed or stale local prepare base', async () => {
+  for (const localBase of [undefined, `${baseSha}\n`, unrelatedSha]) {
+    const fake = offline();
+    assertBlocked(await fake.run({ ...legacyReceipt, baseSha: localBase }), 'local_base_rejected');
+    assert.deepEqual(fake.calls.map(call => call.url), localBase === unrelatedSha ? [draftsUrl(branch), github(`pulls/${pr}`)] : []);
+  }
+});
+
+test('offline B01 v2 keeps strict release blocked when coverage conditions are absent', async () => {
+  const f = fixture();
+  f.pullStatus.conditions = f.pullStatus.conditions.filter(condition => condition.metricKey !== 'new_coverage');
+  assert.partialDeepStrictEqual(await offline(f).run(), {
+    ok: true, decision: 'public_gate_verified', releaseBlocked: true, humanReviewRequired: true,
+    evidence: { sonar: { main: { missingMetrics: ['new_coverage'] }, pullRequest: { missingMetrics: ['new_coverage'] } } },
+  });
+});
+
 const invalid: [string, (f: Fixture) => void, string][] = [
+  ['duplicate filtered draft', f => { f.drafts.push({ ...f.drafts[0] }); }, 'pr_rejected'],
+  ['mixed PR branch', f => { f.pull.head = { ...f.pull.head, ref: historical.branch }; }, 'pr_rejected'],
+  ['mixed Actions branch', f => { f.run.head_branch = historical.branch; }, 'actions_rejected'],
+  ['mixed Actions PR branch', f => {
+    const { head } = f.run.pull_requests[0];
+    f.run.pull_requests[0].head = { ...head, ref: historical.branch };
+  }, 'actions_rejected'],
+  ['mixed Sonar branch', f => { f.sonarPr.branch = historical.branch; }, 'sonar_pr_rejected'],
+  ['duplicate Sonar branch', f => { f.otherSonarPrs.push({ ...f.sonarPr, key: '74' }); }, 'sonar_pr_rejected'],
+  ['mixed ref after Sonar', f => { f.finalHeadRef = historical.branch; }, 'ref_changed'],
   ['wrong PR', f => { f.pull.number++; }, 'pr_rejected'],
   ['wrong PR head SHA', f => { f.pull.head.sha = unrelatedSha; }, 'pr_rejected'],
   ['stale main ref', f => { f.refs.base = unrelatedSha; }, 'ref_changed'],
@@ -261,7 +316,8 @@ test('offline Omega PR rating failure enters recovery once without passing the g
   const result = await fake.run();
   assertBlocked(result, 'sonar_gate_failed');
   const rework = t.mock.fn(async (_dir: string, _digest: string, _metric: string) => ({ ok: false, usage: null }));
-  const services = { receipt: async () => receipt, draft: fake.reconcile, gate: async () => result, rework };
+  const services: RecoveryServices = { receipt: async () => receipt, draft: fake.reconcile, rework,
+    async gate(local) { assert.deepEqual(local, receipt); return result; } };
   for (const replay of [false, true]) {
     assert.partialDeepStrictEqual(await recover('offline-b01-rating', headSha, services), {
       ok: false, decision: 'blocked', error: 'rework_failed', releaseBlocked: true, humanReviewRequired: true,

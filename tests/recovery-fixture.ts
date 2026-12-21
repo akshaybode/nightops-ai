@@ -9,7 +9,7 @@ export function syntheticRatingFailure() {
   const headSha = 'a'.repeat(40);
   const baseSha = 'b'.repeat(40);
   const pr = 73;
-  const receipt = { attemptId: 'd'.repeat(64), patch: { sha256: priorPatchSha } };
+  const receipt = { attemptId: 'd'.repeat(64), patch: { sha256: priorPatchSha }, baseSha };
   const rating = { metricKey: ratingMetric, comparator: 'GT', threshold: 1, status: 'OK', actual: 1 };
   const conditions = [rating, ...['new_reliability_rating', 'new_security_rating'].map(metricKey => ({ ...rating, metricKey })),
     { metricKey: 'new_security_hotspots_reviewed', comparator: 'LT', threshold: 100, status: 'OK', actual: 100 }];
@@ -24,7 +24,8 @@ export function syntheticRatingFailure() {
         github: { pr, headSha, baseSha, patchSha: priorPatchSha, sonarConclusion: 'failure' },
         sonar: {
           main: { revision: baseSha, status: 'OK', ignoredConditions: false, conditions: structuredClone(conditions) },
-          pullRequest: { key: String(pr), headSha, status: 'ERROR', ignoredConditions: false,
+          pullRequest: { key: String(pr), headSha, target: 'main', branch: 'codex/b01-cursor-v2',
+            status: 'ERROR', ignoredConditions: false,
             conditions: structuredClone(conditions).map((c, i) => i === 0 ? { ...c, status: 'ERROR', actual: 2 } : c) },
         },
       },

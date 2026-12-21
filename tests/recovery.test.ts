@@ -187,14 +187,26 @@ test('receipt, draft or base drift and a different batch/head cannot mint a seco
   for (const [i, changes] of attempts.entries()) {
     const duplicate = i === attempts.length - 1;
     assert.partialDeepStrictEqual(await recover(duplicate ? 'other-batch' : f.batchId, duplicate ? newHead : f.headSha,
-      { ...f.services, ...changes }), { ...blocked, error: 'recovery_state_rejected' });
+      { ...f.services, ...changes }), { ...blocked, error: i === 2 ? 'local_base_rejected' : 'recovery_state_rejected' });
     assert.deepEqual(disk(), before);
   }
   assert.equal(f.calls.gate, 1);
   assert.equal(f.calls.rework, 1);
 });
 
+test('recovery requires local prepare base proof before reserving any scan or retry', async t => {
+  const f = setup(t);
+  const original = await f.services.receipt(f.batchId);
+  for (const baseSha of [undefined, '4'.repeat(40)]) {
+    f.services.receipt = async () => ({ ...original, baseSha });
+    assert.partialDeepStrictEqual(await f.run(), { ...blocked, error: 'local_base_rejected' });
+  }
+  assert.deepEqual(readdirSync(f.root), []);
+  assert.deepEqual(f.calls, { receipt: 1, draft: 1, gate: 0, rework: 0 });
+});
+
 const nonActionable: [string, (p: Proof) => unknown, string?][] = [
+  ['mixed branch', p => { p.evidence.sonar.pullRequest.branch = 'codex/b01-cursor'; return p; }],
   ['wrong head SHA', p => { p.headSha = 'c'.repeat(40); return p; }],
   ['wrong patch', p => { p.evidence.github.patchSha = '3'.repeat(64); return p; }],
   ['wrong PR', p => { p.evidence.sonar.pullRequest.key = '74'; return p; }],

@@ -70,13 +70,7 @@ async function capture(job: JobName, fetchPage: FetchPage): Promise<JobRecord> {
     : { ...base(), outcome: 'succeeded', publication: 'published' };
 }
 
-export async function captureBatch(): Promise<JobRecord[]> {
-  const truncated = twoPages({ rows: [{ id: 'row-3' }] });
-  const records = [
-    await capture('daily-import', truncated),
-    await capture('daily-import', truncated),
-    await capture('reconcile-import', truncated),
-  ];
+async function captureUpstreamPair(): Promise<JobRecord[]> {
   const missing = await capture('daily-import', async () => {
     throw new Error('Synthetic source missing');
   });
@@ -86,10 +80,35 @@ export async function captureBatch(): Promise<JobRecord[]> {
   // The comparison fact requires both independent fetch failures to have been observed.
   if (missing.outcome === 'failed' && missing.incidentId === 'B05' &&
       timeout.outcome === 'failed' && timeout.incidentId === 'B05') {
-    records.push({ ...missing, facts: getIncident('B05').facts }, { ...timeout, facts: getIncident('B05').facts });
-  } else {
-    records.push(missing, timeout);
+    return [{ ...missing, facts: getIncident('B05').facts }, { ...timeout, facts: getIncident('B05').facts }];
   }
-  records.push(await capture('daily-import', twoPages({ rows: [{ id: 'row-3' }], nextCursor: null })));
+  return [missing, timeout];
+}
+
+const truncated = twoPages({ rows: [{ id: 'row-3' }] });
+const healthy = twoPages({ rows: [{ id: 'row-3' }], nextCursor: null });
+
+export async function captureBatch(): Promise<JobRecord[]> {
+  return [await capture('daily-import', truncated), await capture('daily-import', truncated),
+    await capture('reconcile-import', truncated), ...await captureUpstreamPair(), await capture('daily-import', healthy)];
+}
+
+export const rollingPassCount = 7;
+export const jobsPerPass = 6;
+
+// This is only the input schedule; investigation eligibility comes from the sentinel.
+export function rollingCapturePlan(pass: number) {
+  if (!Number.isInteger(pass) || pass < 1 || pass > rollingPassCount) throw new Error('Invalid rolling pass');
+  const reconciliation = pass >= 4;
+  const upstream = pass >= 6;
+  return { reconciliation, upstream, controls: 4 - Number(reconciliation) - 2 * Number(upstream) };
+}
+
+export async function captureRollingPass(pass: number): Promise<JobRecord[]> {
+  const { reconciliation, upstream, controls } = rollingCapturePlan(pass);
+  const records = [await capture('daily-import', truncated), await capture('daily-import', truncated)];
+  if (reconciliation) records.push(await capture('reconcile-import', truncated));
+  if (upstream) records.push(...await captureUpstreamPair());
+  for (let i = 0; i < controls; i++) records.push(await capture('daily-import', healthy));
   return records;
 }

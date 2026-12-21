@@ -13,9 +13,9 @@ $failure = 'NightOps requires PowerShell on Windows.'
 try {
     if (-not $IsWindows) { throw $failure }
     if ($launch) {
-        $failure = 'Launch requires -ShiftId (1–58 ASCII characters, starting with a letter or digit; then letters, digits, _ or -) and -Profile rehearsal or overnight (case-sensitive).'
+        $failure = 'Launch requires -ShiftId (1–58 ASCII characters, starting with a letter or digit; then letters, digits, _ or -) and -Profile rehearsal, overnight, or rolling-overnight (case-sensitive).'
         if ($ShiftId -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_-]{0,57}\z' -or
-            $Profile -cnotmatch '\A(?:rehearsal|overnight)\z') { throw $failure }
+            $Profile -cnotmatch '\A(?:rehearsal|overnight|rolling-overnight)\z') { throw $failure }
     }
 
     $failure = 'Could not initialize the Windows power and process checks.'
@@ -139,7 +139,9 @@ namespace NightOps {
     $ollama = "$linuxHome/.local/bin/ollama"
 
     $failure = 'The WSL project or its shift CLI file is missing or unreadable.'
-    $cli = "$project/src/shift.ts"
+    $rolling = $launch -and $Profile -ceq 'rolling-overnight'
+    $entryPoint = if ($rolling) { 'src/rolling.ts' } else { 'src/shift.ts' }
+    $cli = "$project/$entryPoint"
     foreach ($testFlag in @('-f', '-r')) {
         [void] [NightOps.WindowsShiftHost]::Check((New-WslStart -Capture -Arguments @('--exec', '/usr/bin/test', $testFlag, $cli)))
     }
@@ -171,8 +173,9 @@ namespace NightOps {
     }
 
     $failure = 'Could not launch or monitor the shift, or could not verify sleep-request cleanup. A launched shift was not stopped.'
-    $start = New-WslStart -Arguments @('--cd', $project, '--exec', $node, 'src/shift.ts', 'start', $ShiftId, $Profile)
-    $limitMs = if ($Profile -ceq 'rehearsal') { 33 * 60000 } else { 393 * 60000 }
+    $nodeProfile = if ($rolling) { 'overnight' } else { $Profile }
+    $start = New-WslStart -Arguments @('--cd', $project, '--exec', $node, $entryPoint, 'start', $ShiftId, $nodeProfile)
+    $limitMs = if ($rolling) { 408 * 60000 } elseif ($Profile -ceq 'rehearsal') { 33 * 60000 } else { 393 * 60000 }
     exit ([NightOps.WindowsShiftHost]::Awake($start, $limitMs))
 } catch {
     [Console]::Error.WriteLine($failure)

@@ -4,21 +4,28 @@ const REPO = 'akshaybode/nightops-ai';
 const GITHUB = `https://api.github.com/repos/${REPO}/`;
 const SONAR = 'https://sonarcloud.io';
 const PROJECT = 'akshaybode_nightops-ai';
-const HEAD = 'codex/b01-cursor';
+export const HISTORICAL_HEAD = '8f52b3d0fdb265473f888847344d0e2e5292b9d3';
+const HISTORICAL_BRANCH = 'codex/b01-cursor';
+const CURRENT_BRANCH = 'codex/b01-cursor-v2';
 const BASE = 'main';
-const DRAFTS_PATH = 'pulls?state=all&head=akshaybode%3Acodex%2Fb01-cursor&per_page=2';
+const draftPath = (branch: string) => `pulls?state=all&head=${encodeURIComponent(`akshaybode:${branch}`)}&per_page=2`;
+const fixedGithubPaths = new Set([
+  draftPath(HISTORICAL_BRANCH), draftPath(CURRENT_BRANCH),
+  ...[BASE, HISTORICAL_BRANCH, CURRENT_BRANCH].map(branch => `git/ref/heads/${branch}`),
+]);
+export const candidateBranch = (headSha: string) => headSha === HISTORICAL_HEAD ? HISTORICAL_BRANCH : CURRENT_BRANCH;
 const SOURCE = 'sample/importer.ts';
 const WORKFLOW = '.github/workflows/verification.yml';
 const BODY_LIMIT = 512 * 1024;
-const SHA = /^[a-f0-9]{40}$/;
-const DIGEST = /^[a-f0-9]{64}$/;
+const SHA = /^[a-f0-9]{40}(?![\s\S])/;
+const DIGEST = /^[a-f0-9]{64}(?![\s\S])/;
 
-const githubPath = /^(?:pulls\/[1-9][0-9]{0,15}|git\/ref\/heads\/(?:main|codex\/b01-cursor)|commits\/[a-f0-9]{40}\?per_page=2|git\/commits\/[a-f0-9]{40}|git\/trees\/[a-f0-9]{40}\?recursive=1|commits\/[a-f0-9]{40}\/check-runs\?filter=latest&per_page=50|actions\/workflows\/verification\.yml\/runs\?event=pull_request&head_sha=[a-f0-9]{40}&per_page=50|actions\/runs\/[1-9][0-9]{0,15}\/attempts\/[1-9][0-9]{0,15}\/jobs\?per_page=50)$/;
+const githubPath = /^(?:pulls\/[1-9][0-9]{0,15}|commits\/[a-f0-9]{40}\?per_page=2|git\/commits\/[a-f0-9]{40}|git\/trees\/[a-f0-9]{40}\?recursive=1|commits\/[a-f0-9]{40}\/check-runs\?filter=latest&per_page=50|actions\/workflows\/verification\.yml\/runs\?event=pull_request&head_sha=[a-f0-9]{40}&per_page=50|actions\/runs\/[1-9][0-9]{0,15}\/attempts\/[1-9][0-9]{0,15}\/jobs\?per_page=50)$/;
 const sonarKeys = new Set(['id', 'project', 'projectKey', 'organization', 'component', 'analysisId', 'pullRequest', 'branch', 'ps', 'p', 'metricKeys']);
 
 type Reason = 'invalid_request' | 'deadline' | 'request_limit' | 'request_timeout' | 'request_failed' |
   'access_denied' | 'rate_limited' | 'http_rejected' | 'body_limit' | 'invalid_response' |
-  'pr_rejected' | 'ref_changed' | 'commit_rejected' | 'patch_mismatch' | 'checks_rejected' | 'actions_rejected';
+  'pr_rejected' | 'local_base_rejected' | 'ref_changed' | 'commit_rejected' | 'patch_mismatch' | 'checks_rejected' | 'actions_rejected';
 
 export class PublicCloudError extends Error {
   readonly reason: Reason;
@@ -126,7 +133,7 @@ export function createPublicClient({ http = fetch, now = () => performance.now()
 
   return {
     github(path: string) {
-      requireThat(path === DRAFTS_PATH || matches(path, githubPath), 'invalid_request');
+      requireThat(fixedGithubPaths.has(path) || matches(path, githubPath), 'invalid_request');
       return get(new URL(`${GITHUB}${path}`));
     },
     sonar(path: string, query: Readonly<Record<string, string>> = {}) {
@@ -184,18 +191,17 @@ function patchDigest(value: unknown) {
   return createHash('sha256').update(patch).digest('hex');
 }
 
-async function verifyRefs(client: ReturnType<typeof createPublicClient>, baseSha: string, headSha: string) {
-  for (const [branch, sha] of [[BASE, baseSha], [HEAD, headSha]]) {
+export async function verifyRefs(client: ReturnType<typeof createPublicClient>, baseSha: string, headSha: string) {
+  for (const [branch, sha] of [[BASE, baseSha], [candidateBranch(headSha), headSha]]) {
     const ref = object(await client.github(`git/ref/heads/${branch}`));
     const target = object(ref.object, 'ref_changed');
     requireThat(ref.ref === `refs/heads/${branch}` && target.type === 'commit' && target.sha === sha, 'ref_changed');
   }
 }
 
-/** Find the existing draft for the stable branch without creating or mutating anything. */
-export async function reconcileDraft(client: ReturnType<typeof createPublicClient>, headSha: string) {
-  requireThat(matches(headSha, SHA), 'invalid_request');
-  const rows = await client.github(DRAFTS_PATH);
+async function findDraft(client: ReturnType<typeof createPublicClient>, headSha: string) {
+  const branch = candidateBranch(headSha);
+  const rows = await client.github(draftPath(branch));
   requireThat(Array.isArray(rows) && rows.length === 1, 'pr_rejected');
   const pull = object(rows[0], 'pr_rejected');
   const head = object(pull.head, 'pr_rejected');
@@ -203,27 +209,41 @@ export async function reconcileDraft(client: ReturnType<typeof createPublicClien
   const { number: pr } = pull;
   const { sha: baseSha } = base;
   requireThat(positive(pr) && pull.state === 'open' && pull.draft === true &&
-    head.ref === HEAD && head.sha === headSha && sameRepo(head.repo) &&
+    head.ref === branch && head.sha === headSha && sameRepo(head.repo) &&
     base.ref === BASE && matches(baseSha, SHA) && baseSha !== headSha && sameRepo(base.repo), 'pr_rejected');
-  await verifyRefs(client, baseSha, headSha);
   return { pr, headSha, baseSha };
+}
+
+/** Find the existing draft for the pinned branch without creating or mutating anything. */
+export async function reconcileDraft(client: ReturnType<typeof createPublicClient>, headSha: string) {
+  requireThat(matches(headSha, SHA), 'invalid_request');
+  const draft = await findDraft(client, headSha);
+  await verifyRefs(client, draft.baseSha, headSha);
+  return draft;
 }
 
 /** Re-run this uncached proof before use; keep the expected head and receipt digest fixed. */
 export async function verifyPublicCandidate(client: ReturnType<typeof createPublicClient>, pr: number,
-  headSha: string, patchSha: string) {
+  headSha: string, patchSha: string, localBaseSha?: string) {
   requireThat(positive(pr) && matches(headSha, SHA) && matches(patchSha, DIGEST), 'invalid_request');
+  const historical = headSha === HISTORICAL_HEAD;
+  requireThat(historical || matches(localBaseSha, SHA), 'local_base_rejected');
+  const branch = candidateBranch(headSha);
+  const draft = await findDraft(client, headSha);
+  requireThat(draft.pr === pr, 'pr_rejected');
   const get = async (path: string) => object(await client.github(path));
   const readPr = async () => {
     const pull = await get(`pulls/${pr}`);
     const head = object(pull.head, 'pr_rejected');
     const base = object(pull.base, 'pr_rejected');
     requireThat(pull.number === pr && pull.state === 'open' && pull.merged === false && pull.draft === true &&
-      pull.changed_files === 1 && head.ref === HEAD && head.sha === headSha && sameRepo(head.repo) &&
+      pull.changed_files === 1 && head.ref === branch && head.sha === headSha && sameRepo(head.repo) &&
       base.ref === BASE && matches(base.sha, SHA) && base.sha !== headSha && sameRepo(base.repo), 'pr_rejected');
     return base.sha;
   };
   const baseSha = await readPr();
+  requireThat(baseSha === draft.baseSha, 'ref_changed');
+  requireThat(historical || baseSha === localBaseSha, 'local_base_rejected');
   const commit = await get(`commits/${headSha}?per_page=2`);
   requireThat(commit.sha === headSha && Array.isArray(commit.parents) && commit.parents.length === 1 &&
     object(commit.parents[0]).sha === baseSha && Array.isArray(commit.files), 'commit_rejected');
@@ -282,12 +302,12 @@ export async function verifyPublicCandidate(client: ReturnType<typeof createPubl
   const run = only(runs.filter(row => row.check_suite_id === suiteId), 'actions_rejected');
   const { id: runId, run_attempt: runAttempt } = run;
   requireThat(positive(runId) && positive(runAttempt) && run.path === WORKFLOW && run.event === 'pull_request' &&
-    run.head_sha === headSha && run.head_branch === HEAD && succeeded(run) && sameRepo(run.repository) &&
+    run.head_sha === headSha && run.head_branch === branch && succeeded(run) && sameRepo(run.repository) &&
     sameRepo(run.head_repository) && Array.isArray(run.pull_requests), 'actions_rejected');
   const runPr = object(only(run.pull_requests, 'actions_rejected'));
   const runHead = object(runPr.head, 'actions_rejected');
   const runBase = object(runPr.base, 'actions_rejected');
-  requireThat(runPr.number === pr && runHead.sha === headSha && runHead.ref === HEAD &&
+  requireThat(runPr.number === pr && runHead.sha === headSha && runHead.ref === branch &&
     runBase.sha === baseSha && runBase.ref === BASE, 'actions_rejected');
 
   const jobs = completeList(await get(`actions/runs/${runId}/attempts/${runAttempt}/jobs?per_page=50`), 'jobs', 'actions_rejected');
