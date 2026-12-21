@@ -11,3 +11,9 @@ This public repository starts from a reviewed snapshot of work created for Night
 | Ollama and Qwen2.5 1.5B | Provided local model inference for the two triage roles |
 
 The [results](RESULTS.md) distinguish local observations from remote qualification. No model output approves, merges or deploys changes.
+
+## Overnight update · 21 December 2026 IST
+
+Tirion wrote the GitHub and SonarQube verification adapter, draft recovery and one-retry policy, shift budget, scheduler, Windows launcher, reports and their tests. Codex prepared scoped instructions, reviewed the implementation, ran the checks, launched and monitored the shift, and cross-checked the output. The [redacted log](../runs/n08-20dec-overnight-01/night-shift.jsonl) combines observed timestamps and counts from the shift and child records. Codex prepared this publication from the reviewed development files. Original private Git history, raw checkpoints, authentication material and local execution paths are excluded.
+
+The overnight observation profile used local inference only. A deterministic renderer wrote the morning report from the saved shift. Earlier Tirion-assisted code changes and hosted checks were separate operations.

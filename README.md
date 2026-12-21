@@ -1,14 +1,28 @@
 # NightOps AI
 
-NightOps runs a synthetic batch importer and groups repeat failures into incidents for the morning engineer. Detective proposes a cause from the observed facts. Reviewer checks the evidence and can escalate the incident. Omega saves progress between the two agents.
+NightOps turns repeated batch failures into a morning review queue. It runs a synthetic importer, groups failures by job and symptom, then sends each group to two agents on Omega Core. **Detective** proposes a cause. **Reviewer** checks the observations and flags gaps that need a human decision.
 
-**Night Shift 2026 prototype.** The importer has a known final-page defect, tracked by a separate failing regression. The batch tool cannot edit code, publish changes or deploy. It accepts only the built-in synthetic workload. A separate repair command lets Omega supervise Tirion on one eligible incident. It produces a local patch for human review. SonarQube Cloud verification, the morning report and the qualifying six-hour run remain open.
+[Morning report](runs/n08-20dec-overnight-01/morning.md) · [Run summary](runs/n08-20dec-overnight-01/README.md) · [UTC log](runs/n08-20dec-overnight-01/night-shift.jsonl) · [SonarQube Cloud](https://sonarcloud.io/summary/overall?id=akshaybode_nightops-ai) · [GitHub Actions](https://github.com/akshaybode/nightops-ai/actions/workflows/verification.yml)
+
+## What happened overnight
+
+From 21:20 IST on 20 December to 03:50 IST on 21 December 2026, the launcher ran **27 scheduled passes in 6 h 30 min 5.944 s** with no restarts. Every pass executed six fresh jobs. Of 162 jobs, 27 succeeded and 135 failed. Grouping suppressed 132 repeat alerts.
+
+| Incident | Failures | Morning decision |
+|---|---:|---|
+| Daily import · missing cursor | 54 | Reproduce the last-page failure and review the proposed patch |
+| Reconciliation · missing cursor | 27 | Check that the same end condition applies to this job |
+| Daily import · upstream failure | 54 | Collect source status and timing before changing code |
+
+The first pass used six local model calls. The remaining passes checked earlier investigations and collected fresh occurrences. The shift had no editor or publication access. The [separate supervised repair](#propose-a-repair-for-the-missing-cursor) lets Omega invoke Tirion for a guarded edit. The [one-line draft](https://github.com/akshaybode/nightops-ai/pull/1) remains unmerged so the regression is reproducible.
+
+To open the dashboard after cloning, open [morning.html](runs/n08-20dec-overnight-01/morning.html) locally. The page works offline. Keep the adjacent Markdown and [JSON](runs/n08-20dec-overnight-01/morning.json) files with it.
 
 ## Failure checks and CI
 
 Run `node tools/timeout-drill.ts` on the configured Linux x64 host to test Omega process cleanup without a model call. The repair CLI now reports known usage and the number of missing receipts. See the [failure checks](docs/RESULTS.md).
 
-The [GitHub workflow](.github/workflows/verification.yml) tests main and pull requests targeting main. Its SonarQube Cloud job requires explicit activation and a protected environment. See the [scan requirements](docs/SETUP.md#sonarqube-cloud).
+The [GitHub workflow](.github/workflows/verification.yml) tests main and pull requests targeting main. SonarQube Cloud runs automatic analysis separately. That analysis does not import the LCOV artifact. The optional protected scanner job stays disabled. See the [scan requirements](docs/SETUP.md#sonarqube-cloud).
 
 ## Run the prototype
 
@@ -85,6 +99,28 @@ node src/cli.ts start "$run-unknown" B05
 
 Read the final JSON line. A `finished` event can be a human escalation. A `failed` event exits nonzero. Inspect replays the recorded events offline. Resume of a terminal run returns its saved outcome. Use a fresh ID for a new investigation. Run IDs begin with a letter or number and allow up to 64 ASCII letters, numbers, underscores or hyphens.
 
+## Run an unattended shift
+
+Start Ollama and pull the model as described above. Run one of the two profiles from the Linux checkout with a fresh ID. Leave the terminal and model server running until the report path appears. A rehearsal takes about 30 minutes.
+
+```bash
+shift_id="night-$(date +%s)"
+node src/shift.ts start "$shift_id" rehearsal
+```
+
+| Profile | Cadence | Passes | Maximum jobs | Planned duration |
+|---|---|---:|---:|---|
+| `rehearsal` | 5 minutes | 7 | 42 | 30 minutes |
+| `overnight` | 15 minutes | 27 | 162 | 6 hours 30 minutes |
+
+For the long run use `overnight` in place of `rehearsal`. Each shift reserves at most six local model starts, with zero paid calls, editor turns, Git writes or new PRs. Use AC power and prevent idle sleep. See [Windows setup](docs/SETUP.md#windows-host) for the optional foreground wrapper used in the recorded run.
+
+- `node src/shift.ts inspect "$shift_id"` reads the saved progress without taking over the run.
+- `node src/shift.ts resume "$shift_id"` records a restart after an interruption. It checks completed work against saved evidence. It never replays uncertain model calls. Run interruption drills separately from an uninterrupted shift.
+- `node src/shift.ts export "$shift_id"` regenerates the briefing from the ledger. Each complete export has HTML, Markdown and JSON. Failed or incomplete evidence stays visible.
+
+The optional Linux `--review` flag rechecks a specific historical draft. It requires the original private repair record and current matching public evidence. A fresh clone cannot reproduce those private receipts. The recorded overnight run omitted this flag.
+
 ## Repeat the recovery drill
 
 In a separate disposable run, use `node src/cli.ts start drill-01 B01 --hold-after-detective`. Wait for the **hold_after_detective** event with Reviewer next. It pauses for 60 seconds. In another shell, verify the printed PID belongs to this disposable Node command with `ps -p PID -o args=`. Only during that pause, replace PID with the verified number and run `kill -KILL PID`. Wait for the first shell to report termination. From the project root run the following commands.
@@ -101,7 +137,7 @@ Private run state lives under `~/.local/state/nightops-ai/<run-id>/`. The option
 
 ## AI disclosure
 
-Tirion is the primary builder. It wrote the application, package manifest, automated tests, process drill, GitHub workflow and SonarQube configuration using gpt-6.2-sol via the participant's ChatGPT sign-in. OpenAI Codex researched the rules, set up WSL and the local model, prepared prompts, reviewed changes, ran npm and verification commands, recorded results and wrote documentation. npm generated the dependency lock. Omega Core orchestrates Detective and Reviewer with Qwen2.5 1.5B via Ollama. Its CommandSubagentRunner also supervised Tirion generating the B01 candidate. Codex packaged the checked patch on a separate local review branch. See the [contribution record](docs/AI_USAGE.md).
+Tirion is the primary builder. It wrote the application, package manifest, automated tests, process drill, GitHub workflow and SonarQube configuration using gpt-6.2-sol via the participant's ChatGPT sign-in. OpenAI Codex researched the rules, set up WSL and the local model, prepared prompts, reviewed changes, ran npm and verification commands, recorded results and wrote documentation. npm generated the dependency lock. Omega Core orchestrates Detective and Reviewer with Qwen2.5 1.5B via Ollama. Its CommandSubagentRunner also supervised Tirion generating the B01 candidate. Tirion also implemented the draft verification and recovery paths, bounded shift launcher, Windows wake guard, report renderer and tests. Codex packaged the [draft](https://github.com/akshaybode/nightops-ai/pull/1), monitored the overnight run and prepared the redacted evidence. See the [contribution record](docs/AI_USAGE.md).
 
 ## License
 

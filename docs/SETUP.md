@@ -15,3 +15,29 @@ The standalone timeout drill checks a fixed Linux x64 Node installation and shar
 ## SonarQube Cloud
 
 The workflow separates test execution from the trusted main scan. Cloud CI requires protected environment `nightops-sonar-main`, environment secret `SONAR_TOKEN` and repository variables `SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION` and `SONAR_GATE_NAME`. The EU checker requires the current build identifier, task, analysis, revision, gate, conditions and public main ref to agree. Only after confirming CI analysis is the selected method should a maintainer set `NIGHTOPS_SONAR_ENABLED` to literal `true`. Do not run automatic and CI analysis together. A skipped job supplies no gate evidence.
+
+## Windows host
+
+The optional [PowerShell 7 launcher](../tools/Start-NightOpsShift.ps1) expects Ubuntu-22.04 in WSL, `~/nightops-ai`, user-local Node v24.24.0 and Ollama under `~/.local/bin`. Start the loopback server and pull Qwen first. Run from a local Windows checkout with the same code. Keep the machine plugged in, the lid open and the session running.
+
+```powershell
+pwsh -NoProfile -File .\tools\Start-NightOpsShift.ps1 -CheckOnly
+pwsh -NoProfile -File .\tools\Start-NightOpsShift.ps1 -Probe
+$shiftId = 'night-' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+pwsh -NoProfile -File .\tools\Start-NightOpsShift.ps1 -ShiftId $shiftId -Profile overnight
+```
+
+The preflight checks AC, the CLI, Node and model availability. The probe briefly requests and releases wake protection. The launcher holds a temporary wake request while the shift runs on AC. It releases that request when WSL returns, AC becomes unavailable or the time limit expires. It leaves the power plan unchanged. A restart, manual sleep or closed lid can interrupt the process. If the wrapper exits with 125, inspect the Linux shift before deciding what to do. The wrapper cannot confirm a successful completion in that case.
+
+## Checking an existing repair
+
+The following advanced paths require a completed local B01 repair, its original batch ID and matching GitHub evidence. They are specific to this repository. Use the full 40-character candidate SHA.
+
+```bash
+node src/repair.ts gate "$batch" B01 "$pr" "$head_sha"
+node src/repair.ts recover "$batch" B01 "$head_sha"
+```
+
+The read-only `gate` command checks a single existing draft against current main, the exact patch, GitHub Actions and SonarQube Cloud. Its commit must have current main as its only parent. The [historical draft](https://github.com/akshaybode/nightops-ai/pull/1) targets the earlier revision `5d0056b`. Once main advances, a fresh check must reject that old base.
+
+Use `recover` only with authorization for one possible local Tirion correction. It searches for the existing draft, saves its identity and reconciles interrupted work. Only a confirmed actionable PR rating failure with passing main can trigger that correction. A reserved retry stays spent if its outcome is lost. Completed decisions are historical on replay. Neither command publishes, approves, merges or deploys changes.

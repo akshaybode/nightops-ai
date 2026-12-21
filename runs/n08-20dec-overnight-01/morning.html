@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;sha256-PngiKjpsX5WMwEc3rQoWgrVsjRbu43Xa6ZT8eQ2YU7E=&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Morning briefing · NightOps AI</title><style>
+:root{color-scheme:dark;--bg:#0a101d;--panel:#101a2e;--ink:#edf2ff;--muted:#b4bfd6;--line:#34425e;--mint:#7df2cc;--amber:#ffce83;--coral:#ffa097;--omega:#b9b9ff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+h1,h2,h3,p,dl,dd,figure{margin:0}h1{font-size:clamp(2.4rem,7vw,5rem);line-height:1.02;letter-spacing:-.063em}
+h2{font-size:clamp(1.55rem,4vw,2.35rem);line-height:1.1;letter-spacing:-.035em}h3{line-height:1.25;font-size:1.15rem}
+a{color:var(--mint);text-underline-offset:.22em}a:hover{text-decoration-thickness:.15em}:focus-visible{outline:2px solid var(--amber);outline-offset:4px}
+.wrap{width:min(1150px,calc(100% - clamp(2rem,8vw,7rem)));margin-inline:auto}.skip{position:absolute;left:1rem;top:-6rem}.skip:focus{top:.5rem;background:var(--bg);z-index:1}
+.mast{border-bottom:1px solid var(--line)}.mast .wrap,.mast nav,.flags,.legend,.links{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem 1.25rem}
+.mast .wrap{justify-content:space-between;padding-block:1rem}.brand{display:inline-flex;align-items:center;gap:.6rem;font-weight:800;letter-spacing:-.035em}
+.brand svg{color:var(--mint);flex:none}.mast nav a,.mast nav span{font-size:.9rem}.mast nav a:not(:hover){color:var(--ink)}
+.eyebrow,dt,.axis,.flags,.state{font:600 .875rem/1.45 var(--mono)}.eyebrow,dt,.axis{color:var(--muted)}.eyebrow{letter-spacing:.09em;text-transform:uppercase}
+.hero{padding:clamp(2rem,6vw,4.75rem) 0 1.5rem}.hero-copy>*+*{margin-top:.85rem}.lede{font-size:clamp(1.15rem,2.4vw,1.45rem);max-width:48ch}.orbit{display:none}
+@media(min-width:1000px){.hero-intro{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,29%);gap:1.25rem;align-items:center}.orbit{display:block;width:100%;height:auto}}
+.flags{gap:.5rem}.flags span{border:1px solid var(--line);padding:.24rem .65rem;background:var(--panel)}
+.muted{color:var(--muted)}.mint{color:var(--mint)}.amber{color:var(--amber)}.coral{color:var(--coral)}.omega{color:var(--omega)}
+.metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-top:1px solid var(--line);margin-top:1.5rem}
+.metrics>div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;border-bottom:1px solid var(--line);padding:.65rem .5rem}.metrics dd{font:700 clamp(1.65rem,4vw,2.5rem)/1.12 var(--mono);margin-top:.2rem}
+.metrics+*{margin-top:.65rem}main,.mast .wrap{overflow-wrap:anywhere}
+section{border-top:1px solid var(--line);padding-block:clamp(1.6rem,5vw,3.2rem);scroll-margin-top:1rem}section>*+*,article>*+*{margin-top:.8rem}.subhead{margin-top:1.65rem}
+.notice,.incident,.review{padding:clamp(.85rem,3vw,1.35rem);background:var(--panel);border-left:3px solid var(--amber)}.review{border-color:var(--mint)}
+.incident{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:1rem;margin-top:.65rem}.incident>*{margin:0}.incident p+p,.incident h3+p{margin-top:.45rem}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.75rem 1rem}.facts>div{border-top:1px solid var(--line);padding-top:.45rem}.facts dd{overflow-wrap:anywhere}
+.num,time,td{font-variant-numeric:tabular-nums}code{font: .9rem/1.5 var(--mono);overflow-wrap:anywhere}
+.chart{padding:clamp(.75rem,3vw,1.3rem);background:var(--panel)}.chart figcaption{margin-bottom:.7rem}.legend{margin:.6rem 0}
+.key{display:inline-block;width:.8em;height:.8em;margin-right:.35em;background:currentColor}.good-fill{fill:var(--mint)}.bad-fill{fill:var(--coral)}
+.bar-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr) 12rem;align-items:center;gap:.7rem;border-top:1px solid var(--line);padding:.37rem 0}
+.bar-row svg{display:block;width:100%;height:.65rem;background:var(--bg)}.bar-row .axis-values{display:flex;justify-content:space-between}
+.chart ol{list-style:none;padding:0;margin:0}.scroll{overflow-x:auto;padding:.2rem .15rem .5rem}table{border-collapse:collapse;width:100%;text-align:left}
+th,td{padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}thead th{color:var(--muted);font-size:.9rem}tbody th{font-weight:600}
+.budget{table-layout:fixed}.budget th:first-child{width:37%}.budget th:last-child{width:31%}
+.passes{font-size:.9rem}.passes time{white-space:nowrap}.passes tbody tr:nth-child(even){background:var(--panel)}
+footer{border-top:1px solid var(--line);padding:1rem 0 2rem;color:var(--muted)}
+@media(max-width:740px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.incident{grid-template-columns:1fr}.bar-row{grid-template-columns:7.5rem minmax(0,1fr);gap:.2rem .55rem}.bar-row .bar-count{grid-column:2}.mast nav{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem .55rem}th,td{padding:.45rem .3rem}.budget th,.budget td{font-size:.84rem}.passes{min-width:43rem}}
+@media print{ :root{color-scheme:light;--bg:#fff;--panel:#fff;--ink:#111;--muted:#313745;--line:#999;--mint:#075940;--amber:#6a4100;--coral:#8a211c;--omega:#392d79}body{font-size:10pt}.wrap{width:100%}.hero,section{padding-block:.8rem}h1{font-size:32pt}.skip,.mast nav,.orbit{display:none}.hero-intro{display:block}.scroll{overflow:visible;padding-inline:0}.passes{min-width:0;table-layout:fixed}.passes th,.passes td{font-size:8pt;padding:.28rem .2rem}.passes th:first-child{width:7%}.passes time{white-space:normal}thead{display:table-header-group}.incident,.notice,tr,.bar-row{break-inside:avoid}h2,h3,.eyebrow{break-after:avoid}a{text-decoration:underline}.bar-row svg,.key{print-color-adjust:exact}}
+</style></head><body>
+<a class="skip" href="#main">Skip to briefing</a>
+<header class="mast"><div class="wrap"><div class="brand">
+  <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M23 23A11 11 0 1 1 12 6a11 11 0 0 0 11 17ZM17 15h3l2-5 2 8 2-3h3"/></svg>
+  NightOps AI</div><div class="state mint">completed · <time datetime="2026-12-20T22:20:06.933Z">21 Dec 2026 · 03:50:06</time> IST</div>
+  <nav aria-label="Briefing"><a href="#decisions">Decisions</a><a href="#work">Passes</a><a href="#evidence">Evidence</a>
+    <a href="#budget">Budget</a><a href="morning.md">Markdown</a><a href="morning.json">JSON</a></nav></div></header>
+<main class="wrap" id="main"><header class="hero"><div class="hero-intro"><div class="hero-copy">
+  <p class="eyebrow">Morning handover</p><h1>Good morning, Akshay.</h1>
+
+  <p class="lede">Start with daily-import (B01, P1). Reproduce the failure and review the patch before any release.</p>
+  <p>For daily-import (B05), obtain source availability, request status and timing before proposing a fix.</p>
+  <p>The Detective and Reviewer completed 3 of 3 investigations on Omega, supporting 2 diagnoses and escalating 1 case. Human review is needed for 2 high-priority incidents and 1 medium-priority incident.</p><p class="muted">Zero verified fixes this shift. Only investigation was in scope. No verified prior B01 patch evidence in this report.</p>
+  <div class="flags"><span class="amber">Synthetic fixtures</span><span>Overnight</span>
+    <span>6h 30m 5s schedule elapsed</span></div>
+  <p class="muted">Overnight schedule only. No six-hour eligibility claim.</p></div><svg class="orbit" viewBox="0 0 320 210" aria-hidden="true" focusable="false">
+  <defs><pattern id="orbit-stars" width="23" height="23" patternUnits="userSpaceOnUse">
+    <circle cx="3" cy="4" r="1" fill="#b4bfd6" opacity=".28"/>
+  </pattern></defs>
+  <rect x="27" y="12" width="266" height="181" fill="url(#orbit-stars)"/>
+  <g transform="rotate(-16 165 139)" fill="none">
+    <ellipse cx="165" cy="139" rx="134" ry="33" stroke="#7df2cc" opacity=".39"/>
+    <ellipse cx="165" cy="139" rx="110" ry="24" stroke="#7df2cc" opacity=".25" stroke-dasharray="2 6"/>
+    <ellipse cx="165" cy="139" rx="80" ry="15" stroke="#b9b9ff" opacity=".3"/>
+    <circle cx="261" cy="116" r="3" fill="#7df2cc" opacity=".72"/>
+  </g>
+  <path d="M174 33a37 37 0 1 0 40 49 34 34 0 0 1-40-49Z" fill="#ffce83" fill-opacity=".13" stroke="#ffce83" stroke-opacity=".78"/>
+  <path d="M241 45v12m-6-6h12M104 75v8m-4-4h8" fill="none" stroke="#ffce83" opacity=".56"/>
+</svg></div>
+  <dl class="metrics"><div class=""><dt>Jobs</dt><dd>162</dd></div><div class="mint"><dt>Healthy</dt><dd>27</dd></div><div class="coral"><dt>Failed</dt><dd>135</dd></div><div class="amber"><dt>Incidents</dt><dd>3</dd></div><div class=""><dt>Suppressed</dt><dd>132</dd></div><div class=""><dt>Replays</dt><dd>0</dd></div></dl>
+  </header>
+<section id="decisions" aria-labelledby="decision-heading"><p class="eyebrow amber">01 / Handover</p><h2 id="decision-heading">Needs your decision</h2>
+
+  <article class="incident"><div><p class="eyebrow coral">P1 · High · B01</p>
+    <h3>daily-import</h3><p class="muted">Import job maintainer · 54 occurrences · 53 repeats suppressed</p></div>
+    <div><p><strong class="amber">Reproduce the failure and review the patch before any release.</strong></p><p>Missing final cursor, TypeError, and unchanged prior batch. The evidence points to cursor handling. A fix still needs verification.</p>
+    <p class="muted">Investigation finished. First <time datetime="2026-12-20T15:50:01.021Z">20 Dec 2026 · 21:20:01.021</time> · last <time datetime="2026-12-20T22:20:01.096Z">21 Dec 2026 · 03:50:01.096</time> IST.</p></div></article><article class="incident"><div><p class="eyebrow coral">P1 · High · B01</p>
+    <h3>reconcile-import</h3><p class="muted">Import job maintainer · 27 occurrences · 26 repeats suppressed</p></div>
+    <div><p><strong class="amber">Reproduce the failure and review the patch before any release.</strong></p><p>Missing final cursor, TypeError, and unchanged prior batch. The evidence points to cursor handling. A fix still needs verification.</p>
+    <p class="muted">Investigation finished. First <time datetime="2026-12-20T15:50:01.021Z">20 Dec 2026 · 21:20:01.021</time> · last <time datetime="2026-12-20T22:20:01.096Z">21 Dec 2026 · 03:50:01.096</time> IST.</p></div></article><article class="incident"><div><p class="eyebrow amber">P2 · Medium · B05</p>
+    <h3>daily-import</h3><p class="muted">Upstream service owner · 54 occurrences · 53 repeats suppressed</p></div>
+    <div><p><strong class="amber">Obtain source availability, request status and timing before proposing a fix.</strong></p><p>Generic fetch failure without status or timing. The alert cannot distinguish a transport problem from an upstream response failure.</p>
+    <p class="muted">Investigation finished. First <time datetime="2026-12-20T15:50:01.022Z">20 Dec 2026 · 21:20:01.022</time> · last <time datetime="2026-12-20T22:20:01.096Z">21 Dec 2026 · 03:50:01.096</time> IST.</p></div></article>
+  <p class="muted">High (P1) marks a synthetic cursor failure with an unchanged batch. Medium (P2) marks a synthetic fetch failure with an unknown cause. These are not production impact ratings.</p>
+  <p class="muted">Counts and timing use verified shift records. Healthy jobs are counted but not named.</p></section>
+<section id="work" aria-labelledby="work-heading"><p class="eyebrow">02 / Current shift</p><h2 id="work-heading">Repeated work and recovery</h2>
+  <p class="num">27 finished · 27 captured · 27 reserved · 27 planned</p>
+  <figure class="chart"><figcaption><strong>Job executions by pass</strong> <span class="muted">· Start times in IST</span></figcaption>
+    <p class="legend"><span><span class="key mint" aria-hidden="true"></span>Healthy</span><span><span class="key coral" aria-hidden="true"></span>Failed</span></p>
+    <div class="bar-row axis" aria-hidden="true"><span>Pass / time</span><span class="axis-values"><span>0</span><span>6 jobs</span></span></div>
+    <ol><li class="bar-row"><span>#1 · <time datetime="2026-12-20T15:50:01.009Z">21:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#2 · <time datetime="2026-12-20T16:05:01.060Z">21:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#3 · <time datetime="2026-12-20T16:20:01.090Z">21:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#4 · <time datetime="2026-12-20T16:35:01.089Z">22:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#5 · <time datetime="2026-12-20T16:50:01.089Z">22:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#6 · <time datetime="2026-12-20T17:05:01.089Z">22:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#7 · <time datetime="2026-12-20T17:20:01.091Z">22:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#8 · <time datetime="2026-12-20T17:35:01.090Z">23:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#9 · <time datetime="2026-12-20T17:50:01.089Z">23:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#10 · <time datetime="2026-12-20T18:05:01.089Z">23:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#11 · <time datetime="2026-12-20T18:20:01.014Z">23:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#12 · <time datetime="2026-12-20T18:35:01.067Z">00:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#13 · <time datetime="2026-12-20T18:50:01.045Z">00:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#14 · <time datetime="2026-12-20T19:05:01.024Z">00:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#15 · <time datetime="2026-12-20T19:20:01.089Z">00:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#16 · <time datetime="2026-12-20T19:35:01.086Z">01:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#17 · <time datetime="2026-12-20T19:50:01.048Z">01:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#18 · <time datetime="2026-12-20T20:05:01.007Z">01:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#19 · <time datetime="2026-12-20T20:20:01.087Z">01:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#20 · <time datetime="2026-12-20T20:35:01.061Z">02:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#21 · <time datetime="2026-12-20T20:50:01.087Z">02:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#22 · <time datetime="2026-12-20T21:05:01.081Z">02:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#23 · <time datetime="2026-12-20T21:20:01.087Z">02:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#24 · <time datetime="2026-12-20T21:35:01.089Z">03:05:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#25 · <time datetime="2026-12-20T21:50:01.215Z">03:20:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#26 · <time datetime="2026-12-20T22:05:01.139Z">03:35:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li><li class="bar-row"><span>#27 · <time datetime="2026-12-20T22:20:01.058Z">03:50:01</time></span><svg viewBox="0 0 6 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="good-fill" width="1" height="1"/><rect class="bad-fill" x="1" width="5" height="1"/></svg>
+        <span class="bar-count num">1 healthy · 5 failed</span></li></ol></figure>
+  <h3 class="subhead">Shift timeline</h3>
+  <dl class="facts"><div><dt>Start · IST</dt><dd><time datetime="2026-12-20T15:50:00.979Z">20 Dec 2026 · 21:20:00.979</time></dd></div><div><dt>End · IST</dt><dd><time datetime="2026-12-20T22:20:06.933Z">21 Dec 2026 · 03:50:06.933</time></dd></div><div><dt>Last evidence · IST</dt><dd><time datetime="2026-12-20T22:20:06.933Z">21 Dec 2026 · 03:50:06.933</time></dd></div><div><dt>Schedule elapsed</dt><dd>23405944 ms</dd></div><div><dt>Measured in process</dt><dd>23405944 ms</dd></div><div><dt>Wall-clock span</dt><dd>23405954 ms</dd></div><div><dt>Planned span</dt><dd>23400000 ms</dd></div><div><dt>Planned interval</dt><dd>900000 ms</dd></div></dl>
+  <div class="scroll" role="region" aria-label="Pass timing table" tabindex="0"><table class="passes"><thead><tr>
+    <th scope="col">Pass</th><th scope="col">Target ms</th><th scope="col">Start IST</th><th scope="col">Capture IST</th><th scope="col">End IST</th><th scope="col">Start elapsed ms</th><th scope="col">Duration ms</th><th scope="col">Start offset ms</th><th scope="col">Gap ms</th>
+    </tr></thead><tbody><tr><th scope="row">1</th><td>0</td><td><time datetime="2026-12-20T15:50:01.009Z" title="2026-12-20T15:50:01.009Z">21:20:01.009</time></td>
+    <td><time datetime="2026-12-20T15:50:01.028Z" title="2026-12-20T15:50:01.028Z">21:20:01.028</time></td><td><time datetime="2026-12-20T15:50:32.092Z" title="2026-12-20T15:50:32.092Z">21:20:32.092</time></td><td>20</td><td>31083</td><td>20</td><td>—</td></tr><tr><th scope="row">2</th><td>900000</td><td><time datetime="2026-12-20T16:05:01.060Z" title="2026-12-20T16:05:01.060Z">21:35:01.060</time></td>
+    <td><time datetime="2026-12-20T16:05:06.920Z" title="2026-12-20T16:05:06.920Z">21:35:06.920</time></td><td><time datetime="2026-12-20T16:05:06.926Z" title="2026-12-20T16:05:06.926Z">21:35:06.926</time></td><td>900071</td><td>5866</td><td>71</td><td>868968</td></tr><tr><th scope="row">3</th><td>1800000</td><td><time datetime="2026-12-20T16:20:01.090Z" title="2026-12-20T16:20:01.090Z">21:50:01.090</time></td>
+    <td><time datetime="2026-12-20T16:20:06.867Z" title="2026-12-20T16:20:06.867Z">21:50:06.867</time></td><td><time datetime="2026-12-20T16:20:06.874Z" title="2026-12-20T16:20:06.874Z">21:50:06.874</time></td><td>1800101</td><td>5784</td><td>101</td><td>894164</td></tr><tr><th scope="row">4</th><td>2700000</td><td><time datetime="2026-12-20T16:35:01.089Z" title="2026-12-20T16:35:01.089Z">22:05:01.089</time></td>
+    <td><time datetime="2026-12-20T16:35:06.733Z" title="2026-12-20T16:35:06.733Z">22:05:06.733</time></td><td><time datetime="2026-12-20T16:35:06.739Z" title="2026-12-20T16:35:06.739Z">22:05:06.739</time></td><td>2700100</td><td>5650</td><td>100</td><td>894215</td></tr><tr><th scope="row">5</th><td>3600000</td><td><time datetime="2026-12-20T16:50:01.089Z" title="2026-12-20T16:50:01.089Z">22:20:01.089</time></td>
+    <td><time datetime="2026-12-20T16:50:06.316Z" title="2026-12-20T16:50:06.316Z">22:20:06.316</time></td><td><time datetime="2026-12-20T16:50:06.324Z" title="2026-12-20T16:50:06.324Z">22:20:06.324</time></td><td>3600100</td><td>5235</td><td>100</td><td>894350</td></tr><tr><th scope="row">6</th><td>4500000</td><td><time datetime="2026-12-20T17:05:01.089Z" title="2026-12-20T17:05:01.089Z">22:35:01.089</time></td>
+    <td><time datetime="2026-12-20T17:05:06.544Z" title="2026-12-20T17:05:06.544Z">22:35:06.544</time></td><td><time datetime="2026-12-20T17:05:06.550Z" title="2026-12-20T17:05:06.550Z">22:35:06.550</time></td><td>4500101</td><td>5460</td><td>101</td><td>894766</td></tr><tr><th scope="row">7</th><td>5400000</td><td><time datetime="2026-12-20T17:20:01.091Z" title="2026-12-20T17:20:01.091Z">22:50:01.091</time></td>
+    <td><time datetime="2026-12-20T17:20:06.767Z" title="2026-12-20T17:20:06.767Z">22:50:06.767</time></td><td><time datetime="2026-12-20T17:20:06.774Z" title="2026-12-20T17:20:06.774Z">22:50:06.774</time></td><td>5400102</td><td>5683</td><td>102</td><td>894541</td></tr><tr><th scope="row">8</th><td>6300000</td><td><time datetime="2026-12-20T17:35:01.090Z" title="2026-12-20T17:35:01.090Z">23:05:01.090</time></td>
+    <td><time datetime="2026-12-20T17:35:07.069Z" title="2026-12-20T17:35:07.069Z">23:05:07.069</time></td><td><time datetime="2026-12-20T17:35:07.078Z" title="2026-12-20T17:35:07.078Z">23:05:07.078</time></td><td>6300101</td><td>5988</td><td>101</td><td>894316</td></tr><tr><th scope="row">9</th><td>7200000</td><td><time datetime="2026-12-20T17:50:01.089Z" title="2026-12-20T17:50:01.089Z">23:20:01.089</time></td>
+    <td><time datetime="2026-12-20T17:50:06.468Z" title="2026-12-20T17:50:06.468Z">23:20:06.468</time></td><td><time datetime="2026-12-20T17:50:06.474Z" title="2026-12-20T17:50:06.474Z">23:20:06.474</time></td><td>7200101</td><td>5385</td><td>101</td><td>894012</td></tr><tr><th scope="row">10</th><td>8100000</td><td><time datetime="2026-12-20T18:05:01.089Z" title="2026-12-20T18:05:01.089Z">23:35:01.089</time></td>
+    <td><time datetime="2026-12-20T18:05:06.733Z" title="2026-12-20T18:05:06.733Z">23:35:06.733</time></td><td><time datetime="2026-12-20T18:05:06.738Z" title="2026-12-20T18:05:06.738Z">23:35:06.738</time></td><td>8100100</td><td>5649</td><td>100</td><td>894614</td></tr><tr><th scope="row">11</th><td>9000000</td><td><time datetime="2026-12-20T18:20:01.014Z" title="2026-12-20T18:20:01.014Z">23:50:01.014</time></td>
+    <td><time datetime="2026-12-20T18:20:06.252Z" title="2026-12-20T18:20:06.252Z">23:50:06.252</time></td><td><time datetime="2026-12-20T18:20:06.258Z" title="2026-12-20T18:20:06.258Z">23:50:06.258</time></td><td>9000025</td><td>5244</td><td>25</td><td>894276</td></tr><tr><th scope="row">12</th><td>9900000</td><td><time datetime="2026-12-20T18:35:01.067Z" title="2026-12-20T18:35:01.067Z">00:05:01.067</time></td>
+    <td><time datetime="2026-12-20T18:35:06.698Z" title="2026-12-20T18:35:06.698Z">00:05:06.698</time></td><td><time datetime="2026-12-20T18:35:06.707Z" title="2026-12-20T18:35:06.707Z">00:05:06.707</time></td><td>9900078</td><td>5641</td><td>78</td><td>894809</td></tr><tr><th scope="row">13</th><td>10800000</td><td><time datetime="2026-12-20T18:50:01.045Z" title="2026-12-20T18:50:01.045Z">00:20:01.045</time></td>
+    <td><time datetime="2026-12-20T18:50:06.677Z" title="2026-12-20T18:50:06.677Z">00:20:06.677</time></td><td><time datetime="2026-12-20T18:50:06.683Z" title="2026-12-20T18:50:06.683Z">00:20:06.683</time></td><td>10800056</td><td>5638</td><td>56</td><td>894337</td></tr><tr><th scope="row">14</th><td>11700000</td><td><time datetime="2026-12-20T19:05:01.024Z" title="2026-12-20T19:05:01.024Z">00:35:01.024</time></td>
+    <td><time datetime="2026-12-20T19:05:06.416Z" title="2026-12-20T19:05:06.416Z">00:35:06.416</time></td><td><time datetime="2026-12-20T19:05:06.424Z" title="2026-12-20T19:05:06.424Z">00:35:06.424</time></td><td>11700035</td><td>5400</td><td>35</td><td>894341</td></tr><tr><th scope="row">15</th><td>12600000</td><td><time datetime="2026-12-20T19:20:01.089Z" title="2026-12-20T19:20:01.089Z">00:50:01.089</time></td>
+    <td><time datetime="2026-12-20T19:20:06.604Z" title="2026-12-20T19:20:06.604Z">00:50:06.604</time></td><td><time datetime="2026-12-20T19:20:06.611Z" title="2026-12-20T19:20:06.611Z">00:50:06.611</time></td><td>12600100</td><td>5522</td><td>100</td><td>894665</td></tr><tr><th scope="row">16</th><td>13500000</td><td><time datetime="2026-12-20T19:35:01.086Z" title="2026-12-20T19:35:01.086Z">01:05:01.086</time></td>
+    <td><time datetime="2026-12-20T19:35:06.577Z" title="2026-12-20T19:35:06.577Z">01:05:06.577</time></td><td><time datetime="2026-12-20T19:35:06.584Z" title="2026-12-20T19:35:06.584Z">01:05:06.584</time></td><td>13500097</td><td>5498</td><td>97</td><td>894475</td></tr><tr><th scope="row">17</th><td>14400000</td><td><time datetime="2026-12-20T19:50:01.048Z" title="2026-12-20T19:50:01.048Z">01:20:01.048</time></td>
+    <td><time datetime="2026-12-20T19:50:06.958Z" title="2026-12-20T19:50:06.958Z">01:20:06.958</time></td><td><time datetime="2026-12-20T19:50:06.966Z" title="2026-12-20T19:50:06.966Z">01:20:06.966</time></td><td>14400060</td><td>5917</td><td>60</td><td>894465</td></tr><tr><th scope="row">18</th><td>15300000</td><td><time datetime="2026-12-20T20:05:01.007Z" title="2026-12-20T20:05:01.007Z">01:35:01.007</time></td>
+    <td><time datetime="2026-12-20T20:05:06.421Z" title="2026-12-20T20:05:06.421Z">01:35:06.421</time></td><td><time datetime="2026-12-20T20:05:06.428Z" title="2026-12-20T20:05:06.428Z">01:35:06.428</time></td><td>15300018</td><td>5421</td><td>18</td><td>894041</td></tr><tr><th scope="row">19</th><td>16200000</td><td><time datetime="2026-12-20T20:20:01.087Z" title="2026-12-20T20:20:01.087Z">01:50:01.087</time></td>
+    <td><time datetime="2026-12-20T20:20:06.408Z" title="2026-12-20T20:20:06.408Z">01:50:06.408</time></td><td><time datetime="2026-12-20T20:20:06.417Z" title="2026-12-20T20:20:06.417Z">01:50:06.417</time></td><td>16200098</td><td>5330</td><td>98</td><td>894659</td></tr><tr><th scope="row">20</th><td>17100000</td><td><time datetime="2026-12-20T20:35:01.061Z" title="2026-12-20T20:35:01.061Z">02:05:01.061</time></td>
+    <td><time datetime="2026-12-20T20:35:06.314Z" title="2026-12-20T20:35:06.314Z">02:05:06.314</time></td><td><time datetime="2026-12-20T20:35:06.320Z" title="2026-12-20T20:35:06.320Z">02:05:06.320</time></td><td>17100072</td><td>5259</td><td>72</td><td>894644</td></tr><tr><th scope="row">21</th><td>18000000</td><td><time datetime="2026-12-20T20:50:01.087Z" title="2026-12-20T20:50:01.087Z">02:20:01.087</time></td>
+    <td><time datetime="2026-12-20T20:50:06.451Z" title="2026-12-20T20:50:06.451Z">02:20:06.451</time></td><td><time datetime="2026-12-20T20:50:06.461Z" title="2026-12-20T20:50:06.461Z">02:20:06.461</time></td><td>18000099</td><td>5373</td><td>99</td><td>894768</td></tr><tr><th scope="row">22</th><td>18900000</td><td><time datetime="2026-12-20T21:05:01.081Z" title="2026-12-20T21:05:01.081Z">02:35:01.081</time></td>
+    <td><time datetime="2026-12-20T21:05:06.809Z" title="2026-12-20T21:05:06.809Z">02:35:06.809</time></td><td><time datetime="2026-12-20T21:05:06.817Z" title="2026-12-20T21:05:06.817Z">02:35:06.817</time></td><td>18900092</td><td>5736</td><td>92</td><td>894620</td></tr><tr><th scope="row">23</th><td>19800000</td><td><time datetime="2026-12-20T21:20:01.087Z" title="2026-12-20T21:20:01.087Z">02:50:01.087</time></td>
+    <td><time datetime="2026-12-20T21:20:06.446Z" title="2026-12-20T21:20:06.446Z">02:50:06.446</time></td><td><time datetime="2026-12-20T21:20:06.454Z" title="2026-12-20T21:20:06.454Z">02:50:06.454</time></td><td>19800098</td><td>5367</td><td>98</td><td>894270</td></tr><tr><th scope="row">24</th><td>20700000</td><td><time datetime="2026-12-20T21:35:01.089Z" title="2026-12-20T21:35:01.089Z">03:05:01.089</time></td>
+    <td><time datetime="2026-12-20T21:35:06.785Z" title="2026-12-20T21:35:06.785Z">03:05:06.785</time></td><td><time datetime="2026-12-20T21:35:06.795Z" title="2026-12-20T21:35:06.795Z">03:05:06.795</time></td><td>20700100</td><td>5706</td><td>100</td><td>894635</td></tr><tr><th scope="row">25</th><td>21600000</td><td><time datetime="2026-12-20T21:50:01.215Z" title="2026-12-20T21:50:01.215Z">03:20:01.215</time></td>
+    <td><time datetime="2026-12-20T21:50:07.156Z" title="2026-12-20T21:50:07.156Z">03:20:07.156</time></td><td><time datetime="2026-12-20T21:50:07.163Z" title="2026-12-20T21:50:07.163Z">03:20:07.163</time></td><td>21600226</td><td>5948</td><td>226</td><td>894420</td></tr><tr><th scope="row">26</th><td>22500000</td><td><time datetime="2026-12-20T22:05:01.139Z" title="2026-12-20T22:05:01.139Z">03:35:01.139</time></td>
+    <td><time datetime="2026-12-20T22:05:06.876Z" title="2026-12-20T22:05:06.876Z">03:35:06.876</time></td><td><time datetime="2026-12-20T22:05:06.884Z" title="2026-12-20T22:05:06.884Z">03:35:06.884</time></td><td>22500150</td><td>5745</td><td>150</td><td>893976</td></tr><tr><th scope="row">27</th><td>23400000</td><td><time datetime="2026-12-20T22:20:01.058Z" title="2026-12-20T22:20:01.058Z">03:50:01.058</time></td>
+    <td><time datetime="2026-12-20T22:20:06.918Z" title="2026-12-20T22:20:06.918Z">03:50:06.918</time></td><td><time datetime="2026-12-20T22:20:06.925Z" title="2026-12-20T22:20:06.925Z">03:50:06.925</time></td><td>23400069</td><td>5867</td><td>69</td><td>894174</td></tr>
+    </tbody></table></div><p class="muted">Start offset is relative to the planned start. Pass gaps only measure time within the same process. — means unavailable.</p>
+  <h3 class="subhead">Interruptions and restart</h3>
+  <p>No restart recorded.</p></section>
+<section id="evidence" aria-labelledby="evidence-heading"><p class="eyebrow mint">03 / Historical evidence</p><h2 id="evidence-heading">Prior B01 review</h2>
+  <p>Not requested.</p><p class="muted">This shift created no PR, performed no deployment, and made no Git writes.</p></section>
+<section id="budget" aria-labelledby="budget-heading"><p class="eyebrow omega">04 / Guardrails</p><h2 id="budget-heading">Budget and unknowns</h2>
+  <table class="budget"><thead><tr><th scope="col">Resource</th><th scope="col">Cap</th><th scope="col">Reserved</th><th scope="col">Actual / confirmed</th></tr></thead>
+    <tbody><tr><th scope="row">Batches</th><td>1</td><td>1</td><td>1</td></tr><tr><th scope="row">Passes</th><td>27</td><td>27</td><td>27</td></tr><tr><th scope="row">Executions</th><td>162</td><td>162</td><td>162</td></tr><tr><th scope="row">Omega model starts</th><td>6</td><td>6</td><td>6</td></tr><tr><th scope="row">Prior review checks</th><td>0</td><td>0</td><td>0</td></tr><tr><th scope="row">New paid calls (INR)</th><td>0</td><td>—</td><td>0</td></tr><tr><th scope="row">Editor turns</th><td>0</td><td>—</td><td>0</td></tr><tr><th scope="row">Git writes</th><td>0</td><td>—</td><td>0</td></tr><tr><th scope="row">PRs created</th><td>0</td><td>—</td><td>0</td></tr><tr><th scope="row">Elapsed time (ms)</th><td>23520000</td><td>—</td><td>23405944</td></tr><tr><th scope="row">Clock drift per check (ms)</th><td>30000</td><td>—</td><td>Full drift not measured</td></tr></tbody></table><p class="muted">— means no reservation figure. Electricity was not measured.</p></section>
+</main><footer class="wrap">NightOps AI · Briefing v1 · Ledger v1 · Times in India Standard Time (IST)</footer>
+</body></html>
