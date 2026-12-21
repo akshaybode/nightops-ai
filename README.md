@@ -139,6 +139,8 @@ Private run state lives under `~/.local/state/nightops-ai/<run-id>/`. The option
 
 Tirion is the primary builder. It wrote the application, package manifest, automated tests, process drill, GitHub workflow and SonarQube configuration using gpt-6.2-sol via the participant's ChatGPT sign-in. OpenAI Codex researched the rules, set up WSL and the local model, prepared prompts, reviewed changes, ran npm and verification commands, recorded results and wrote documentation. npm generated the dependency lock. Omega Core orchestrates Detective and Reviewer with Qwen2.5 1.5B via Ollama. Its CommandSubagentRunner also supervised Tirion generating the B01 candidate. Tirion also implemented the draft verification and recovery paths, bounded shift launcher, Windows wake guard, report renderer and tests. Codex packaged the [draft](https://github.com/akshaybode/nightops-ai/pull/1), monitored the overnight run and prepared the redacted evidence. See the [contribution record](docs/AI_USAGE.md).
 
+**Demo production.** Codex wrote the script, edited the recorded terminal excerpts, and created the charts, score and captions. HeyGen generated the Indian English narration using its Neha AI voice. The demo distinguishes the uninterrupted overnight run from the separate recovery drill and repair replay.
+
 ## License
 
 [MIT](LICENSE) for original work. The pinned Omega Core and Omega Memory packages carry their own Apache-2.0 licenses. No model weights or external binaries are bundled.
